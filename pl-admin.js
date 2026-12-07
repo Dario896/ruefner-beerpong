@@ -66,7 +66,7 @@ if(root&&cfg?.url&&cfg?.publishableKey){
      const line=document.createElement('div');line.className='row';line.style.margin='10px 0';
      const label=document.createElement('span');label.textContent='Night '+game.night+' · '+game.stage+' · '+(names[game.player_a]||game.player_a)+' – '+(names[game.player_b]||game.player_b);
      const edit=document.createElement('button');edit.type='button';edit.className='btn secondary';edit.textContent='Bearbeiten';
-     edit.addEventListener('click',()=>openEdit(game,names));line.append(label,edit);list.append(line);
+     if(game.side_a?.forfait===true||game.side_b?.forfait===true){label.textContent+=' · Forfait';line.append(label);}else{edit.addEventListener('click',()=>openEdit(game,names));line.append(label,edit);}list.append(line);
     }
    });gamesBox.append(showGames,list);root.append(gamesBox);
   }
