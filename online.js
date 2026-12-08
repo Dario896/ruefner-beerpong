@@ -114,7 +114,7 @@ else {
    root.append(box);
   }
  }
- const friendlyFields=[['remaining','Verbleibende Becher'],['shots','Würfe'],['hits','Treffer'],['turns','Aufnahmen'],['bombs','Bomben'],['combos','Kombinationen'],['trickAttempts','Trickshotversuche'],['trickHits','Trickshottreffer'],['islandAttempts','Island-Versuche'],['islandHits','Island-Treffer'],['finishAttempts','Finishversuche'],['finishHits','Erfolgreiche Finishes'],['normalFinishes','Normale Finishes'],['comboFinishes','Kombifinishes'],['bombFinishes','Bombenfinishes'],['deathCupFinishes','Death-Cup-Finishes']];
+ const friendlyFields=[['remaining','Verbleibende Becher'],['shots','Würfe'],['hits','Treffer'],['turns','Aufnahmen'],['bombs','Bomben'],['combos','Kombinationen'],['trickAttempts','Trickshotversuche'],['trickHits','Trickshottreffer'],['islandAttempts','Island-Versuche'],['islandHits','Island-Treffer'],['finishAttempts','Finishversuche'],['finishHits','Erfolgreiche Finishes'],['normalFinishes','Normale Finishes'],['comboFinishes','Kombifinishes'],['bombFinishes','Bombenfinishes'],['deathCupFinishes','Death-Cup-Finishes'],['islandFinishes','Island-Finishes']];
  async function openFriendlyEditor(game){
   const root=$('admin-matches');root.replaceChildren();
   const back=()=>showGames();
