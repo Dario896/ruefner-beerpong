@@ -519,3 +519,6 @@ body:has(.game-screen)::after{background:#101b25;}
 .live-stats-dialog{padding-bottom:78px;overflow:visible;box-sizing:border-box;}
 .live-stats-dialog::after{bottom:0;height:74px;background-size:74px auto,62px auto,100% 12px;}
 @media(max-width:650px){.live-stats-dialog{padding-bottom:70px;}.live-stats-dialog::after{height:66px;background-size:65px auto,54px auto,100% 10px;}}
+
+/* Match archive */
+.archive-match{display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border:1px solid #536579;border-radius:12px;background:rgba(20,35,50,.88);color:#fff;cursor:pointer}.archive-match small{display:block;opacity:.8}.archive-score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:8px 0}.archive-score>span{display:flex;align-items:center;gap:5px;overflow-wrap:anywhere;min-width:0}.archive-score>span:nth-child(3){justify-content:flex-end}.archive-score strong{font-size:1.3em;white-space:nowrap}.archive-score .avatar{width:30px;height:30px;flex:0 0 30px}
