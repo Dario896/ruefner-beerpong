@@ -27,27 +27,32 @@ else {
    status('');$('admin-panel').hidden=!profile.is_admin;if(profile.is_admin)await loadAdmin();else if(!new URLSearchParams(location.search).has('logout'))window.location.replace('./');
   }catch(e){status('Verbindung fehlgeschlagen: '+(e.message||'Unbekannter Fehler'));}
  }
+ async function signIn(username,password){
+  if(username.includes('@')){
+   const {error}=await client.auth.signInWithPassword({email:username,password});if(error)throw error;
+  }else{
+   const r=await fetch(cfg.url+'/functions/v1/login-player',{method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.publishableKey},body:JSON.stringify({username,password})});
+   const data=await r.json().catch(()=>({}));if(!r.ok||!data.access_token||!data.refresh_token)throw new Error('Anmeldung fehlgeschlagen');
+   const {error}=await client.auth.setSession({access_token:data.access_token,refresh_token:data.refresh_token});if(error)throw error;
+  }
+ }
  $('login-form').addEventListener('submit',async e=>{
   e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;status('Anmeldung läuft …');
-  try{
-   const username=$('username').value.trim(),password=$('password').value;
-   if(username.includes('@')){
-    const {error}=await client.auth.signInWithPassword({email:username,password});if(error)throw error;
-   }else{
-    const r=await fetch(cfg.url+'/functions/v1/login-player',{method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.publishableKey},body:JSON.stringify({username,password})});
-    const data=await r.json().catch(()=>({}));if(!r.ok||!data.access_token||!data.refresh_token)throw new Error(data.error||'Anmeldung fehlgeschlagen');
-    const {error}=await client.auth.setSession({access_token:data.access_token,refresh_token:data.refresh_token});if(error)throw error;
-   }
-   await refresh();
-  }catch(err){status('Anmeldung fehlgeschlagen. Bitte Benutzername und Passwort prüfen.');}
+  try{await signIn($('username').value.trim(),$('password').value);await refresh();}
+  catch(err){status('Anmeldung fehlgeschlagen. Bitte Benutzername und Passwort prüfen.');}
   finally{$('password').value='';button.disabled=false;}
  });
  $('register-form').addEventListener('submit',async e=>{
   e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;status('Registrierung wird geprüft …');
+  const username=$('reg-username').value.trim(),password=$('reg-password').value;
   try{
-   const r=await fetch(cfg.url+'/functions/v1/register-player',{method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.publishableKey},body:JSON.stringify({username:$('reg-username').value.trim(),password:$('reg-password').value,invitationCode:$('reg-code').value.trim()})});
-   const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Registrierung fehlgeschlagen');
-   $('reg-password').value='';$('reg-code').value='';status('Konto erstellt. Bitte oben anmelden.');
+   const r=await fetch(cfg.url+'/functions/v1/register-player',{method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.publishableKey},body:JSON.stringify({username,password,invitationCode:$('reg-code').value.trim()})});
+   const data=await r.json().catch(()=>({}));if(!r.ok||data.success!==true)throw new Error(data.error||'Registrierung konnte nicht bestätigt werden.');
+   $('reg-code').value='';$('reg-password').value='';$('username').value=data.username||username;
+   $('registration-panel').hidden=true;$('register-form').hidden=true;
+   status('Konto erfolgreich erstellt. Anmeldung läuft …');
+   try{await signIn(data.username||username,password);await refresh();}
+   catch(err){status('Konto erfolgreich erstellt. Automatische Anmeldung fehlgeschlagen. Bitte oben mit deinem Passwort anmelden.');}
   }catch(err){status('Registrierung fehlgeschlagen: '+(err.message||'Unbekannter Fehler'));}
   finally{$('reg-password').value='';button.disabled=false;}
  });
