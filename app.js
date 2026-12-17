@@ -1069,13 +1069,11 @@ function showAntiCheat(){
  if(document.getElementById('ruefner-anticheat'))return;
  const overlay=document.createElement('div');
  overlay.id='ruefner-anticheat';overlay.setAttribute('role','alertdialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Rüfner Anti-Cheat System 3000');overlay.tabIndex=-1;
- overlay.innerHTML=`<div class="ac-content"><div class="ac-warning">⚠</div><small>RÜFNER ANTI-CHEAT SYSTEM 3000</small><h1>MANIPULATION ERKANNT</h1><h2>Du kleiner Bastard.<br>Wir haben dich erwischt.</h2><p>Unberechtigter Zugriff festgestellt.</p><div class="ac-log" aria-live="polite"></div><div class="ac-track"><div class="ac-fill"></div></div><strong class="ac-percent">0 %</strong><p>Du hättest einfach ehrlich spielen können.</p><small class="ac-reveal" hidden>😜 Erwischt! Nur Spass – dein Handy wird natürlich nicht gehackt. Das Ergebnis zählt nicht.</small></div>`;
+ overlay.innerHTML=`<div class="ac-content"><div class="ac-warning">⚠</div><small>RÜFNER ANTI-CHEAT SYSTEM 3000</small><h1>MANIPULATION ERKANNT</h1><h2>Du kleiner Bastard.<br>Wir haben dich erwischt.</h2><p>Unberechtigter Zugriff festgestellt.</p><div class="ac-log" aria-live="polite"></div><div class="ac-track"><div class="ac-fill"></div></div><strong class="ac-percent">0 %</strong><p>Du hättest einfach ehrlich spielen können.</p><small class="ac-reveal" hidden>War nur Spass. 😜<br>Dein Handy wurde natürlich nicht gehackt.</small></div>`;
  document.body.appendChild(overlay);document.getElementById('app').inert=true;
  document.documentElement.classList.add('ac-active');
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#000000');
  overlay.focus();
- // Fullscreen is best-effort and remains escapable using the device controls.
- if(!document.fullscreenElement&&overlay.requestFullscreen){try{overlay.requestFullscreen().catch(()=>{});}catch(e){}}
  const lines=['[✓] Benutzer identifiziert','[✓] Betrugsversuch registriert','[✓] Rüfner Cyber Security aktiviert','[!] Handy wird gehackt …'];
  const log=overlay.querySelector('.ac-log');lines.forEach((line,i)=>setTimeout(()=>{const row=document.createElement('div');row.textContent=line;log.appendChild(row);},700*i));
  const started=Date.now();const tick=()=>{const elapsed=Date.now()-started;const progress=Math.min(99,Math.floor(elapsed*99/10000));overlay.querySelector('.ac-fill').style.width=progress+'%';overlay.querySelector('.ac-percent').textContent=progress+' %';if(elapsed>=30000){overlay.querySelector('.ac-reveal').hidden=false;clearInterval(timer);}};const timer=setInterval(tick,100);
