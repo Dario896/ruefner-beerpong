@@ -532,3 +532,9 @@ body:has(.game-screen)::after{background:#101b25;}
 /* Rüfner Anti-Cheat 3000 */
 #ruefner-anticheat{position:fixed;inset:0;z-index:2147483647;background:#080808;color:#ff3939;display:flex;align-items:center;justify-content:center;overflow:auto;padding:20px;box-sizing:border-box;font-family:monospace;outline:none;overscroll-behavior:contain;text-align:center}
 #ruefner-anticheat .ac-content{width:min(100%,540px);margin:auto;line-height:1.45}#ruefner-anticheat h1{font-size:clamp(23px,6vw,38px);color:#ff3939;margin:12px 0}#ruefner-anticheat h2{color:white;font-size:clamp(19px,5vw,27px);margin:15px 0}#ruefner-anticheat .ac-warning{font-size:64px;line-height:1;animation:ac-pulse 1.4s ease-in-out infinite}#ruefner-anticheat .ac-log{text-align:left;color:#57ef79;min-height:105px;margin:22px 0 8px;font-size:clamp(12px,3.5vw,16px)}#ruefner-anticheat .ac-log div:last-child:nth-child(4){color:#ff3939}#ruefner-anticheat .ac-track{height:12px;background:#421717;border-radius:8px;overflow:hidden}#ruefner-anticheat .ac-fill{width:0;height:100%;background:#ff3939;transition:width .12s linear}#ruefner-anticheat .ac-percent{display:block;font-size:24px;margin:8px}#ruefner-anticheat .ac-reveal{color:#bbb} @keyframes ac-pulse{50%{opacity:.5}}@media(prefers-reduced-motion:reduce){#ruefner-anticheat *{animation:none!important;transition:none!important}}
+
+/* Anti-cheat: black viewport and safe areas, including fullscreen backdrop. */
+html.ac-active,html.ac-active body{background:#000!important;}
+html.ac-active body::before,html.ac-active body::after{display:none!important;}
+#ruefner-anticheat{background:#000;padding: max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));}
+#ruefner-anticheat:fullscreen,#ruefner-anticheat::backdrop{background:#000;}
