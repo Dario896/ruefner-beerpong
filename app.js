@@ -1063,8 +1063,20 @@ function ownGoal(){if(!match||match.kind==='training'||match.finished||match.pen
 function cancelOwnGoal(){ui.ownGoal=false;render()}
 function discardFinishedMatch(){if(!match?.finished)return;endLive();match=null;go('home')}
 function cancelMatch(){if(!match)return go('home');showAppConfirm('Spiel wirklich verlassen? Nicht gespeicherte Daten gehen verloren.',()=>{endLive();match=null;go('home')})}
+function showAntiCheat(){
+ if(document.getElementById('ruefner-anticheat'))return;
+ const overlay=document.createElement('div');
+ overlay.id='ruefner-anticheat';overlay.setAttribute('role','alertdialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Rüfner Anti-Cheat System 3000');overlay.tabIndex=-1;
+ overlay.innerHTML=`<div class="ac-content"><div class="ac-warning">⚠</div><small>RÜFNER ANTI-CHEAT SYSTEM 3000</small><h1>MANIPULATION ERKANNT</h1><h2>Du kleiner Bastard.<br>Wir haben dich erwischt.</h2><p>Unberechtigter Zugriff festgestellt.</p><div class="ac-log" aria-live="polite"></div><div class="ac-track"><div class="ac-fill"></div></div><strong class="ac-percent">0 %</strong><p>Du hättest einfach ehrlich spielen können.</p><small class="ac-reveal" hidden>😜 Erwischt! Nur Spass – dein Handy wird natürlich nicht gehackt. Das Ergebnis zählt nicht.</small></div>`;
+ document.body.appendChild(overlay);document.getElementById('app').inert=true;overlay.focus();
+ const lines=['[✓] Benutzer identifiziert','[✓] Betrugsversuch registriert','[✓] Rüfner Cyber Security aktiviert','[!] Handy wird gehackt …'];
+ const log=overlay.querySelector('.ac-log');lines.forEach((line,i)=>setTimeout(()=>{const row=document.createElement('div');row.textContent=line;log.appendChild(row);},700*i));
+ let progress=0;const timer=setInterval(()=>{progress=Math.min(99,progress+3);overlay.querySelector('.ac-fill').style.width=progress+'%';overlay.querySelector('.ac-percent').textContent=progress+' %';if(progress===99){clearInterval(timer);setTimeout(()=>{overlay.querySelector('.ac-reveal').hidden=false;},3500);}},130);
+}
+function rejectShortMatch(){endLive();match=null;liveStatsOpen=false;go('home');showAntiCheat();}
 async function finishMatch(){
  if(!match?.finished||cloudSaving)return;
+ if(['friendly','training'].includes(match.kind)&&Number.isFinite(match.endedAt)&&Number.isFinite(match.startedAt)&&match.endedAt-match.startedAt<60000)return rejectShortMatch();
  if(match.kind==='league'){
   const l=db.leagues.find(x=>x.id===match.ref?.league);
   if(!l||plCurrentNight(l)!==match.ref.night||plGame(l,match.ref.night,match.ref.stage)){
@@ -1205,7 +1217,7 @@ function plResultLine(g){if(g.forfait)return `<span class="badge">Forfait · ${e
 function startPlGame(lid,n,stage,a,b){
  const l=db.leagues.find(x=>x.id===lid);
  if(!l||!l.online||l.closed||plCurrentNight(l)!==n||plGame(l,n,stage))return showAppAlert('Diese Begegnung ist gesperrt.');
- if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return showAppAlert('Nur Saisonspieler dürfen PL-Begegnungen spielen.');
+ if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return showAntiCheat();
  if(n<=15){
   const pairs=plPairs(l,n);
   if(stage==='semi1'||stage==='semi2'){
@@ -1289,20 +1301,24 @@ function standingsTable(rows,detailLeague=null){return `<style>
 }
 </style><div class="table-wrap"><table class="table compact-stats pl-standings"><thead><tr><th>#</th><th>Spieler</th><th>Pkt.</th><th>Nights</th><th>+/-</th><th>💣</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td>${i+1}</td><td>${detailLeague?`<button class="stats-player-link" onclick="plPlayerDetail('${detailLeague.id}','${x.pid}')">${avatar(x.pid)}<span>${esc(name(x.pid))}</span></button>`:`<span class="pl-player-label">${avatar(x.pid)}<span>${esc(name(x.pid))}</span></span>`}</td><td><strong>${x.points}</strong></td><td>${x.nights}</td><td>${x.diff>0?'+':''}${x.diff}</td><td>${x.bombs}</td></tr>`).join('')}</tbody></table></div>`}
 function plForfaitButton(l,n,stage,a,b){
- if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return '';
  return btn('Forfait',`plChooseForfait('${l.id}',${n},'${stage}','${a}','${b}')`,'secondary');
 }
 function plChooseForfait(lid,n,stage,a,b){
  if(plSaving)return;
  const l=db.leagues.find(x=>x.id===lid);
  if(!l||l.closed||plCurrentNight(l)!==n||plGame(l,n,stage))return showAppAlert('Begegnung gesperrt.');
+ if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return showAntiCheat();
  document.getElementById('app').innerHTML=`<div class="shell">${header()}<div class="panel"><h2>Forfait</h2><p>Wer gibt Forfait?</p>${[a,b].map(pid=>btn(esc(name(pid)),`plConfirmForfait('${lid}',${n},'${stage}','${a}','${b}','${pid}')`,'secondary')).join('')} ${btn('Abbrechen',"go('league')",'secondary')}</div></div>`;
 }
 function plConfirmForfait(lid,n,stage,a,b,loser){
  showAppConfirm(`${name(loser)} gibt Forfait. ${name(loser===a?b:a)} gewinnt ohne persönliche Statistik. Bestätigen?`,()=>plSaveForfait(lid,n,stage,a,b,loser));
 }
 async function plSaveForfait(lid,n,stage,a,b,loser){
- if(plSaving)return;plSaving=true;
+ if(plSaving)return;
+ const l=db.leagues.find(x=>x.id===lid);
+ if(!l||l.closed||plCurrentNight(l)!==n||plGame(l,n,stage))return showAppAlert('Begegnung gesperrt.');
+ if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return showAntiCheat();
+ plSaving=true;
  try{
  const {client}=await cloudUser();
  const {error}=await client.rpc('ruefner_pl_record_forfait',{p_season:lid,p_night:n,p_stage:stage,p_a:plOnlineId(a),p_b:plOnlineId(b),p_winner:plOnlineId(loser===a?b:a)});
@@ -1423,7 +1439,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=50').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=52').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
