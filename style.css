@@ -540,7 +540,7 @@ html.ac-active body::before,html.ac-active body::after{display:none!important;}
 #ruefner-anticheat:fullscreen,#ruefner-anticheat::backdrop{background:#000;}
 
 /* Formationssammlung: kompakte 4er-Reihen, gleiche Symbole in der Detailansicht. */
-.collection-panel>summary{cursor:pointer;user-select:none;padding:2px 0}
+.collection-title{font-size:1rem;line-height:1.4;margin:0;padding:2px 0}
 .collection-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
 .collection-tile{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;aspect-ratio:1.06;background:#172d35;border:1px solid #386574;border-radius:11px;padding:5px;cursor:pointer;touch-action:manipulation}
 .collection-tile.locked{background:#15232c;border-color:#334854}

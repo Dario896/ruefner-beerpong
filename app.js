@@ -555,7 +555,7 @@ function cloudStatsTable(){
  }).sort((a,b)=>b.wins-a.wins||b.diff-a.diff);
  return `<div class="section"><h2>📊 Spielerstatistik</h2></div><div class="panel">${status?`<p class="muted">${esc(status)}</p>`:''}${cloudResultsError?'<p class="muted">Bitte online anmelden.</p>':''}<div class="table-wrap"><table class="table compact-stats"><thead><tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Quote</th></tr></thead><tbody>${rows.map(x=>`<tr><td><button class="stats-player-link" onclick="openPlayerStats('${x.p.onlineId}')">${avatar(x.p.id)}<span>${esc(x.p.name)}</span></button></td><td>${x.games}</td><td>${x.wins}</td><td>${formatPct(x.wins,x.games)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
-function openPlayerStats(onlineId){ui={playerStats:onlineId,formationsOpen:false};window.history.pushState({ruefnerView:'playerStats',playerStatsId:onlineId},'','#playerStats');view='playerStats';render();}
+function openPlayerStats(onlineId){ui={playerStats:onlineId};window.history.pushState({ruefnerView:'playerStats',playerStatsId:onlineId},'','#playerStats');view='playerStats';render();}
 function openStatsPhoto(pid){selectedProfileId=pid;openProfileZoom();}
 function formatPct(n,d){return d?(100*n/d).toFixed(1)+' %':'–';}
 function formatAvg(cups,turns){return turns>0?(cups/turns).toFixed(2):'–';}
@@ -620,6 +620,7 @@ const COLLECTION_FORMATIONS=[
  {id:'fidget-spinner',name:'Fidget Spinner',variants:[[2,3,4,8],[1,4,5,7]]},
  {id:'mercedes',name:'Mercedes',variants:[[0,4,6,9]]},
  {id:'bumerang',name:'Bumerang',variants:[[0,1,4,5,6,7,9],[0,2,3,4,6,8,9]]},
+ {id:'blitz',name:'Blitz',variants:[[0,1,4,7],[0,2,4,8]]},
  {id:'mauer',name:'Mauer',variants:[[6,7,8,9]]},
  {id:'double-line',name:'Double Line',variants:[[1,2,6,7,8,9]]},
  {id:'ufo',name:'UFO',variants:[[3,4,5,6,7,8,9]]},
@@ -632,6 +633,7 @@ const COLLECTION_FORMATIONS=[
  {id:'krone',name:'Krone',variants:[[0,3,5,6,7,8,9]]},
  {id:'alien',name:'Alien',variants:[[0,3,5,7,8]]},
  {id:'tomahawk',name:'Tomahawk',variants:[[0,1,2,3,6],[0,1,2,5,9]]},
+ {id:'gespreizte-beine',name:'Gespreizte Beine',variants:[[1,2,4,6,9]]},
  {id:'eier',name:'Eier',variants:[[6,9]]},
  {id:'pimmel',name:'Pimmel',variants:[[0,1,4,7,8],[0,2,4,7,8]]},
  {id:'bh',name:'BH',variants:[[3,5,6,7,8,9]]},
@@ -674,16 +676,15 @@ function formationCollectionMarkup(pid){
  const earned=collectedFormations(pid);
  // Stable grouping: first earned, then locked; original catalog order in both.
  const sorted=[...COLLECTION_FORMATIONS.filter(f=>earned.has(f.id)),...COLLECTION_FORMATIONS.filter(f=>!earned.has(f.id))];
- return `<details class="panel collection-panel" ${ui.formationsOpen?'open':''} ontoggle="if(this.isConnected&&view==='playerStats')ui.formationsOpen=this.open"><summary><strong>🔴 Formationen · ${earned.size}/${COLLECTION_FORMATIONS.length}</strong></summary>
+ return `<section class="panel collection-panel"><h3 class="collection-title">🔴 Formationen · ${earned.size}/${COLLECTION_FORMATIONS.length}</h3>
  <div class="collection-grid">${sorted.map(f=>`<button type="button" class="collection-tile ${earned.has(f.id)?'unlocked':'locked'}" aria-label="${esc(f.name)} · ${earned.has(f.id)?'freigeschaltet':'gesperrt'}" title="${esc(f.name)}" onclick="showFormationDetail('${f.id}')">${collectionDiagram(f.variants[0],earned.has(f.id))}</button>`).join('')}</div>
  ${cloudResultsLoading||plLoading?'<p class="muted">Formationen werden geladen …</p>':cloudResultsError||plError?'<p class="muted">Die Online-Historie konnte nicht vollständig geladen werden.</p>':''}
- </details>`;
+ </section>`;
 }
 function showFormationDetail(id){
  if(!COLLECTION_IDS.has(id)||view!=='playerStats')return;
  appDialog={type:'formation',formationId:id,playerId:ui.playerStats};
- // Keep the collection expanded through the dialog render.
- ui.formationsOpen=true;render();
+ render();
 }
 function formationDetailMarkup(){
  const f=COLLECTION_FORMATIONS.find(x=>x.id===appDialog.formationId);
@@ -1712,7 +1713,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=55').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=56').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
