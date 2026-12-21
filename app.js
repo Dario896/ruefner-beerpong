@@ -97,8 +97,8 @@ window.addEventListener('popstate',()=>{
  if(appDialog){appDialog=null;window.history.pushState({ruefnerView:view,profileId:selectedProfileId},'','#'+view);render();return;}
  if(view==='game'&&match){
   window.history.pushState({ruefnerView:'game'},'','#game');
-  if(cloudSaving||match.kingOnlineSaved)return;
-  showAppConfirm('Spiel wirklich verlassen? Nicht gespeicherte Daten gehen verloren.',()=>{endLive();match=null;go('home')});return;
+  if(cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
+  cancelMatch();return;
  }
  const target=window.history.state;
  // PL-Detailansicht: Geräte-Zurücktaste führt immer zur PL-Statistik,
@@ -128,13 +128,13 @@ function header(){
  const account=onlineNavRole==='player'?'<a class="btn secondary" href="online.html?logout=1">🚪 Abmelden</a>':`<a class="btn secondary" href="online.html">${visibleRole()==='admin'?'👑 Admin':'🔐 Online'}</a>`;
  return `<div class="top"><div class="brand" onclick="go('home')" style="cursor:pointer"><span class="brand-lines"><span class="brand-main">Rüfner</span><span class="brand-accent">Beer Pong</span></span></div><div class="top-actions">${btn('☰ Menü',"go('home')",'secondary')}${account}</div></div>`;
 }
-function render(){queueLivePublish();const root=document.getElementById('app');let body='';try{body=({home,profiles,profileDetail,training,friendship,league,stats,playerStats,plPlayerDetail:plPlayerStats,rules,game,history:historyPage,firstThrow,matchSummary:matchSummaryPage,king:kingPage,friendArchive,kingArchive,spectator:spectatorPage})[view]?.()||home()}catch(e){body=`<div class="notice">Fehler: ${esc(e.message)}</div>${btn('Zurück',"go('home')")}`};root.innerHTML=`<div class="shell ${['game','spectator'].includes(view)?'shell-game':''}">${['game','spectator'].includes(view)?'':header()}${body}${['game','spectator'].includes(view)?'':'<footer>Rüfner Beer Pong</footer>'}</div>${appDialogMarkup()}${profileZoomMarkup()}${profileStatusEditorMarkup()}`}
+function render(){recordVisibleFormations();queueLivePublish();const root=document.getElementById('app');let body='';try{body=({home,profiles,profileDetail,training,friendship,league,stats,playerStats,plPlayerDetail:plPlayerStats,rules,game,history:historyPage,firstThrow,matchSummary:matchSummaryPage,king:kingPage,friendArchive,kingArchive,spectator:spectatorPage})[view]?.()||home()}catch(e){body=`<div class="notice">Fehler: ${esc(e.message)}</div>${btn('Zurück',"go('home')")}`};root.innerHTML=`<div class="shell ${['game','spectator'].includes(view)?'shell-game':''}">${['game','spectator'].includes(view)?'':header()}${body}${['game','spectator'].includes(view)?'':'<footer>Rüfner Beer Pong</footer>'}</div>${appDialogMarkup()}${profileZoomMarkup()}${profileStatusEditorMarkup()}`}
 let appDialog=null;
 function showAppAlert(message){appDialog={type:'alert',message:String(message)};render();}
-function showAppConfirm(message,onAccept){appDialog={type:'confirm',message:String(message),onAccept};render();}
+function showAppConfirm(message,onAccept,labels={}){appDialog={type:'confirm',message:String(message),onAccept,...labels};render();}
 function closeAppDialog(){appDialog=null;render();}
 function acceptAppDialog(){const action=appDialog?.onAccept;appDialog=null;if(action)action();else render();}
-function appDialogMarkup(){if(!appDialog)return '';return `<div class="app-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Hinweis"><div class="app-dialog-card"><div class="app-dialog-icon">${appDialog.type==='confirm'?'⚠️':'🍻'}</div><h2>${appDialog.type==='confirm'?'Bist du sicher?':'Hinweis'}</h2><p>${esc(appDialog.message).replace(/\n/g,'<br>')}</p><div class="app-dialog-buttons">${appDialog.type==='confirm'?btn('Ja, Spiel verlassen','acceptAppDialog()','danger')+btn('Weiterspielen','closeAppDialog()','secondary'):btn('OK','closeAppDialog()')}</div></div></div>`;}
+function appDialogMarkup(){if(!appDialog)return '';if(appDialog.type==='formation')return formationDetailMarkup();return `<div class="app-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Hinweis"><div class="app-dialog-card"><div class="app-dialog-icon">${appDialog.type==='confirm'?'⚠️':'🍻'}</div><h2>${esc(appDialog.title||(appDialog.type==='confirm'?'Bist du sicher?':'Hinweis'))}</h2><p>${esc(appDialog.message).replace(/\n/g,'<br>')}</p><div class="app-dialog-buttons">${appDialog.type==='confirm'?(appDialog.cancelFirst?btn(esc(appDialog.cancelText||'Abbrechen'),'closeAppDialog()','secondary')+btn(esc(appDialog.acceptText||'Ja, Spiel verlassen'),'acceptAppDialog()','danger'):btn(esc(appDialog.acceptText||'Ja, Spiel verlassen'),'acceptAppDialog()','danger')+btn(esc(appDialog.cancelText||'Weiterspielen'),'closeAppDialog()','secondary')):btn('OK','closeAppDialog()')}</div></div></div>`;}
 function home(){return `<div class="welcome-mini">${db.current?`${avatar(db.current)}<strong>Willkommen zurück, ${esc(name(db.current))}! 🍻</strong>`:`<strong>Willkommen bei Rüfner Beer Pong! 🍻</strong>`}</div>${liveHomeMarkup()}<div class="grid">${[['🤖','Training','Du gegen Rüfner 3000. Privat, ohne Statistik.','training'],['🏓','Freundschaftsspiel','Echte Duelle mit gemeinsamer Statistik.','friendship'],['🏆','Premier League','15 Nights und ein grosses Finale.','league'],['📊','Statistiken','Ranglisten, Bomben und direkte Duelle.','stats'],['👤','Profile','Spieler verwalten und Profilbild ändern.','profiles'],['📖','Regeln','Das Rüfner Beer Pong Reglement.','rules']].map(a=>`<button class="card action" onclick="go('${a[3]}')"><div class="emoji">${a[0]}</div><h3>${a[1]}</h3><p>${a[2]}</p></button>`).join('')}<button class="card action" onclick="go('king')"><div class="emoji">👑</div><h3>King of the Table</h3><p>Drei Siege in Folge – hol dir den Thron!</p></button></div>`}
 function profileImageUrl(pid){
  if(pid==='COM')return 'ruefner-avatar.jpg';
@@ -415,19 +415,26 @@ async function loadPlOnline(force=false){
  try{
   const {client}=await cloudUser();
   if(!onlineDirectoryLoaded)await loadOnlinePlayers();
-  const [ss,ms]=await Promise.all([
-   client.from('ruefner_pl_seasons').select('*').order('created_at',{ascending:false}),
-   client.from('ruefner_pl_matches').select('*').order('played_at',{ascending:true})
+  async function allPlRows(table,column,ascending){
+   const rows=[];
+   for(let offset=0;;offset+=500){
+    const {data,error}=await client.from(table).select('*').order(column,{ascending}).order('id',{ascending:true}).range(offset,offset+499);
+    if(error)throw error;rows.push(...(data||[]));if((data||[]).length<500)break;
+   }
+   return [...new Map(rows.map(row=>[row.id,row])).values()];
+  }
+  const [seasons,matches]=await Promise.all([
+   allPlRows('ruefner_pl_seasons','created_at',false),
+   allPlRows('ruefner_pl_matches','played_at',true)
   ]);
-  if(ss.error)throw ss.error;if(ms.error)throw ms.error;
   // Only PL data is synchronized. Existing friendlies, stats, and profiles are untouched.
   const oldPL=new Set(db.leagues.filter(l=>l.online).flatMap(l=>l.games));
   db.games=db.games.filter(g=>!oldPL.has(g.id));
   db.leagues=db.leagues.filter(l=>!l.online);
-  for(const row of ss.data||[]){
+  for(const row of seasons){
    db.leagues.push({id:row.id,title:row.title,participants:[row.player_1,row.player_2,row.player_3,row.player_4].map(plLocalId),created:row.created_at,games:[],closed:false,online:true});
   }
-  for(const row of ms.data||[]){
+  for(const row of matches){
    const l=db.leagues.find(l=>l.id===row.season_id);if(!l)continue;
    const g={id:row.id,date:row.played_at,a:plLocalId(row.player_a),b:plLocalId(row.player_b),winner:plLocalId(row.winner),kind:'league',forfait:row.side_a?.forfait===true||row.side_b?.forfait===true,ref:{league:row.season_id,night:row.night,stage:row.stage},sides:[row.side_a,row.side_b],displayDurationMs:row.side_a?.matchDurationMs??row.side_b?.matchDurationMs};
    db.games.push(g);l.games.push(g.id);
@@ -435,7 +442,7 @@ async function loadPlOnline(force=false){
   for(const l of db.leagues.filter(l=>l.online))l.closed=!!plGame(l,16,'final16')&&!!plGame(l,16,'third');
   plLoaded=true;
  }catch(e){plError=e.message||'Premier League konnte nicht geladen werden.';plLoaded=false;}
- finally{plLoading=false;if(view==='league'||view==='stats')render()}
+ finally{plLoading=false;if(view==='league'||view==='stats'||view==='playerStats')render()}
 }
 async function createPlOnline(){
  if(plSaving)return;
@@ -459,8 +466,9 @@ async function savePlOnline(g){
  const idx=pairs.map(pid=>g.a===pid?0:1);
  const {error}=await client.rpc('ruefner_pl_record_match',{p_season:l.id,p_night:g.ref.night,p_stage:g.ref.stage,p_a:plOnlineId(pairs[0]),p_b:plOnlineId(pairs[1]),p_winner:plOnlineId(g.winner),p_side_a:g.sides[idx[0]],p_side_b:g.sides[idx[1]]});
  if(error)throw error;
+ if(match?.id===g.id)match.plOnlineSaved=true;
  plLoaded=false;await loadPlOnline(true);
- if(!plLoaded)throw Error('Ergebnis gespeichert, aber Aktualisierung fehlgeschlagen. Bitte PL neu öffnen.');
+ if(!plLoaded)throw Error('Ergebnis gespeichert, aber Aktualisierung fehlgeschlagen. Bitte erneut auf Ergebnis abschliessen tippen.');
 }
 function refreshPlOnline(){plLoaded=false;loadPlOnline(true)}
 function cloudId(localId){
@@ -473,14 +481,17 @@ async function loadCloudResults(force=false){
  if(view==='stats')render();
  try{
   const {client}=await cloudUser();
-  const {data,error}=await client.from('ruefner_match_results')
-   .select('client_match_id,player_a,player_b,winner,side_a,side_b,played_at')
-   .order('played_at',{ascending:false}).limit(1000);
-  if(error)throw error;
-  cloudResults=data||[];
+  const rows=[];
+  for(let offset=0;;offset+=500){
+   const {data,error}=await client.from('ruefner_match_results')
+    .select('client_match_id,player_a,player_b,winner,side_a,side_b,played_at')
+    .order('played_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+   if(error)throw error;rows.push(...(data||[]));if((data||[]).length<500)break;
+  }
+  cloudResults=[...new Map(rows.map(row=>[row.client_match_id,row])).values()];
   cloudResultsLoaded=true;
  }catch(e){cloudResultsError=e.message||'Online-Ergebnisse konnten nicht geladen werden.';}
- finally{cloudResultsLoading=false;if(view==='stats')render();}
+ finally{cloudResultsLoading=false;if(view==='stats'||view==='playerStats')render();}
 }
 function refreshCloudResults(){cloudResultsLoaded=false;loadCloudResults(true);}
 // V2.8: Rollierende Statistikzeiträume. 'Letztes Jahr' bedeutet 365 Tage.
@@ -497,7 +508,7 @@ function setStatsPeriod(value){if(!['30','365','all'].includes(value))return;sta
 function allOnlineStatResults(){
  const pl=db.games.filter(g=>g.kind==='league'&&!g.forfait&&db.leagues.some(l=>l.online&&l.id===g.ref?.league))
   .map(g=>({client_match_id:g.id,player_a:plOnlineId(g.a),player_b:plOnlineId(g.b),winner:plOnlineId(g.winner),
-    side_a:g.sides[0],side_b:g.sides[1],played_at:g.date,kind:'league'}));
+    side_a:g.sides[0],side_b:g.sides[1],played_at:g.date,kind:'league',ref:g.ref}));
  const seen=new Set(cloudResults.map(g=>g.client_match_id).filter(Boolean));
  return [...cloudResults,...pl.filter(g=>!seen.has(g.client_match_id))];
 }
@@ -523,7 +534,7 @@ function cloudStatsTable(){
  }).sort((a,b)=>b.wins-a.wins||b.diff-a.diff);
  return `<div class="section"><h2>📊 Spielerstatistik</h2></div><div class="panel">${status?`<p class="muted">${esc(status)}</p>`:''}${cloudResultsError?'<p class="muted">Bitte online anmelden.</p>':''}<div class="table-wrap"><table class="table compact-stats"><thead><tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Quote</th></tr></thead><tbody>${rows.map(x=>`<tr><td><button class="stats-player-link" onclick="openPlayerStats('${x.p.onlineId}')">${avatar(x.p.id)}<span>${esc(x.p.name)}</span></button></td><td>${x.games}</td><td>${x.wins}</td><td>${formatPct(x.wins,x.games)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
-function openPlayerStats(onlineId){ui.playerStats=onlineId;window.history.pushState({ruefnerView:'playerStats',playerStatsId:onlineId},'','#playerStats');view='playerStats';render();}
+function openPlayerStats(onlineId){ui={playerStats:onlineId,formationsOpen:false};window.history.pushState({ruefnerView:'playerStats',playerStatsId:onlineId},'','#playerStats');view='playerStats';render();}
 function openStatsPhoto(pid){selectedProfileId=pid;openProfileZoom();}
 function formatPct(n,d){return d?(100*n/d).toFixed(1)+' %':'–';}
 function formatAvg(cups,turns){return turns>0?(cups/turns).toFixed(2):'–';}
@@ -568,8 +579,101 @@ const ACHIEVEMENTS=[
  ['🤡','Clown des Abends','Verliere 3 Spiele hintereinander mit jeweils unter 20 % Trefferquote.'],
  ['🚑','Intensivstation','Verliere ein Spiel nach mindestens 10 vergebenen Matchbällen.'],
  ['🪣','Eimerweise daneben','Verfehle mindestens 50 Würfe in einem Spiel.'],
- ['🔱','Island-König','Beende ein Match mit einem angesagten Islander, der die letzten zwei gegnerischen Becher entfernt.']
+ ['🔱','Island-König','Beende ein Match mit einem angesagten Islander, der die letzten zwei gegnerischen Becher entfernt.'],
+ ['🥚','Eier aus Stahl','Triff einen angesagten Islander mit nur einem eigenen Becher im Freundschaftsspiel oder King of the Table.'],
+ ['🥈','Eier aus Platin','Triff einen angesagten Islander mit nur einem eigenen Becher in der Premier League (ausser im grossen Saisonfinale).'],
+ ['💎','Eier aus Titan','Triff einen angesagten Islander mit nur einem eigenen Becher im grossen Premier-League-Saisonfinale.']
 ];
+// Sammelkatalog: Becher-IDs der originalen 4-3-2-1-Aufstellung.
+// Die Reihenfolge ist fest; nur ausdrücklich aufgeführte Varianten zählen.
+const COLLECTION_FORMATIONS=[
+ {id:'kleine-pyramide',name:'Kleine Pyramide',variants:[[0,1,2]]},
+ {id:'grosse-pyramide',name:'Grosse Pyramide',variants:[[0,1,2,3,4,5]]},
+ {id:'zelt',name:'Zelt',variants:[[0,1,2,3,5,6,9]]},
+ {id:'muschi',name:'Muschi',variants:[[0,1,2,4]]},
+ {id:'ballon',name:'Ballon',variants:[[0,1,2,4,7],[0,1,2,4,8]]},
+ {id:'fisch',name:'Fisch',variants:[[0,1,2,4,7,8]]},
+ {id:'rad',name:'Rad',variants:[[1,2,3,5,7,8]]},
+ {id:'ball',name:'Ball',variants:[[1,2,3,4,5,7,8]]},
+ {id:'pac-man',name:'Pac-Man',variants:[[1,2,3,7,8],[1,2,5,7,8]]},
+ {id:'fidget-spinner',name:'Fidget Spinner',variants:[[2,3,4,8],[1,4,5,7]]},
+ {id:'mercedes',name:'Mercedes',variants:[[0,4,6,9]]},
+ {id:'bumerang',name:'Bumerang',variants:[[0,1,4,5,6,7,9],[0,2,3,4,6,8,9]]},
+ {id:'mauer',name:'Mauer',variants:[[6,7,8,9]]},
+ {id:'double-line',name:'Double Line',variants:[[1,2,6,7,8,9]]},
+ {id:'ufo',name:'UFO',variants:[[3,4,5,6,7,8,9]]},
+ {id:'schale',name:'Schale',variants:[[3,5,7,8]]},
+ {id:'grosser-wagen',name:'Grosser Wagen',variants:[[3,4,6,8,9],[4,5,6,7,9]]},
+ {id:'triple-pair',name:'Triple Pair',variants:[[0,1,5,6,7,9],[0,2,3,6,8,9]]},
+ {id:'triforce',name:'Triforce',variants:[[0,6,9]]},
+ {id:'sanduhr',name:'Sanduhr',variants:[[1,2,4,7,8]]},
+ {id:'tannenbaum',name:'Tannenbaum',variants:[[0,1,2,3,4,5,7,8]]},
+ {id:'krone',name:'Krone',variants:[[0,3,5,6,7,8,9]]},
+ {id:'alien',name:'Alien',variants:[[0,3,5,7,8]]},
+ {id:'tomahawk',name:'Tomahawk',variants:[[0,1,2,3,6],[0,1,2,5,9]]},
+ {id:'eier',name:'Eier',variants:[[6,9]]},
+ {id:'pimmel',name:'Pimmel',variants:[[0,1,4,7,8],[0,2,4,7,8]]},
+ {id:'bh',name:'BH',variants:[[3,5,6,7,8,9]]},
+ {id:'tanga',name:'Tanga',variants:[[3,4,5,7,8]]},
+ {id:'analplug',name:'Analplug',variants:[[0,1,2,4,6,7,8,9]]},
+ {id:'stinkefinger',name:'Stinkefinger',variants:[[0,1,4,6,7,8,9],[0,2,4,6,7,8,9]]}
+];
+const formationMask=cups=>cups.reduce((mask,c)=>mask|(1<<c),0);
+const COLLECTION_BY_MASK=new Map(COLLECTION_FORMATIONS.flatMap(f=>f.variants.map(v=>[formationMask(v),f.id])));
+const COLLECTION_IDS=new Set(COLLECTION_FORMATIONS.map(f=>f.id));
+function recordVisibleFormations(){
+ // Nur das tatsächliche Spielfeld des aktiven Matches: keine Trainings-
+ // oder Zuschaueransicht und keine rechnerischen Zwischenstufen einer Bombe.
+ if(view!=='game'||!match||!['friendly','league','king'].includes(match.kind)||cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
+ for(let target=0;target<2;target++){
+  const board=match.sides[target];
+  if(board.reracked||!board.cups.length)continue;
+  const id=COLLECTION_BY_MASK.get(formationMask(board.cups));
+  if(!id)continue;
+  const attacker=match.sides[1-target];
+  const reached=attacker.achievementFormations||(attacker.achievementFormations=[]);
+  if(!reached.includes(id))reached.push(id);
+ }
+}
+function collectedFormations(pid){
+ const earned=new Set();
+ for(const g of allOnlineStatResults()){
+  const side=g.player_a===pid?g.side_a:g.player_b===pid?g.side_b:null;
+  if(!side||side.forfait||!Array.isArray(side.achievementFormations))continue;
+  for(const id of side.achievementFormations)if(COLLECTION_IDS.has(id))earned.add(id);
+ }
+ return earned;
+}
+const COLLECTION_DOTS=[[60,15],[45,39],[75,39],[30,63],[60,63],[90,63],[15,87],[45,87],[75,87],[105,87]];
+function collectionDiagram(variant,earned){
+ const positions=new Set(variant);
+ return `<svg viewBox="0 0 120 108" aria-hidden="true" class="collection-diagram">${COLLECTION_DOTS.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="10" class="${positions.has(i)?(earned?'collection-cup earned':'collection-cup locked'):'collection-cup empty'}"/>`).join('')}</svg>`;
+}
+function formationCollectionMarkup(pid){
+ const earned=collectedFormations(pid);
+ // Stable grouping: first earned, then locked; original catalog order in both.
+ const sorted=[...COLLECTION_FORMATIONS.filter(f=>earned.has(f.id)),...COLLECTION_FORMATIONS.filter(f=>!earned.has(f.id))];
+ return `<details class="panel collection-panel" ${ui.formationsOpen?'open':''} ontoggle="if(this.isConnected&&view==='playerStats')ui.formationsOpen=this.open"><summary><strong>🔴 Formationen · ${earned.size}/${COLLECTION_FORMATIONS.length}</strong></summary>
+ <div class="collection-grid">${sorted.map(f=>`<button type="button" class="collection-tile ${earned.has(f.id)?'unlocked':'locked'}" aria-label="${esc(f.name)} · ${earned.has(f.id)?'freigeschaltet':'gesperrt'}" title="${esc(f.name)}" onclick="showFormationDetail('${f.id}')">${collectionDiagram(f.variants[0],earned.has(f.id))}</button>`).join('')}</div>
+ ${cloudResultsLoading||plLoading?'<p class="muted">Formationen werden geladen …</p>':cloudResultsError||plError?'<p class="muted">Die Online-Historie konnte nicht vollständig geladen werden.</p>':''}
+ </details>`;
+}
+function showFormationDetail(id){
+ if(!COLLECTION_IDS.has(id)||view!=='playerStats')return;
+ appDialog={type:'formation',formationId:id,playerId:ui.playerStats};
+ // Keep the collection expanded through the dialog render.
+ ui.formationsOpen=true;render();
+}
+function formationDetailMarkup(){
+ const f=COLLECTION_FORMATIONS.find(x=>x.id===appDialog.formationId);
+ if(!f)return '';
+ const earned=collectedFormations(appDialog.playerId).has(f.id);
+ return `<div class="app-dialog-backdrop" role="dialog" aria-modal="true" aria-label="${esc(f.name)}"><div class="app-dialog-card collection-dialog">
+ <h2>${esc(f.name)}</h2><p>${earned?'✅ Freigeschaltet':'🔒 Noch nicht freigeschaltet'} · ${f.variants.length} ${f.variants.length===1?'Variante':'Varianten'}</p>
+ <div class="collection-variants ${f.variants.length===1?'single':''}">${f.variants.map(v=>`<div>${collectionDiagram(v,earned)}</div>`).join('')}</div>
+ <p>Nur die dargestellten Becher müssen vor dem Zusammenstellen übrig bleiben.</p>
+ <div class="app-dialog-buttons">${btn('Schliessen','closeAppDialog()','secondary')}</div></div></div>`;
+}
 function achievementRowsFor(pid){
  const p=db.players.find(p=>p.onlineId===pid),records=allOnlineStatResults()
   .filter(g=>g.player_a===pid||g.player_b===pid)
@@ -612,6 +716,12 @@ function achievementRowsFor(pid){
   add(37,!win&&Number(s.achievementMissedMatchballs)>=10);
   add(38,shots-hits>=50);
   add(39,win&&Number(s.islandFinishes)>0);
+  // mode-exclusive: the same hit never unlocks multiple tiers.
+  if(s.achievementEggsOfSteel===true&&!s.forfait&&!o.forfait){
+   const seasonFinal=g.kind==='league'&&g.ref?.night===16&&g.ref?.stage==='final16';
+   if(g.kind==='league')add(seasonFinal?42:41,true);
+   else if(!g.kind||g.kind==='friendly'||g.kind==='king')add(40,true);
+  }
   lossStreak=!win?lossStreak+1:0;if(lossStreak>=5)got.add(34);
   clownStreak=!win&&shots>0&&hits/shots<.2?clownStreak+1:0;if(clownStreak>=3)got.add(36);
   streak=win?streak+1:0;if(streak>=5)got.add(2);
@@ -636,6 +746,8 @@ function achievementMarkup(pid){
 function showAchievement(i){const a=ACHIEVEMENTS[i];if(a)showAppAlert(`${a[0]} ${a[1]}\n\n${a[2]}`)}
 
 function playerStats(){
+ if(!cloudResultsLoaded&&!cloudResultsLoading&&!cloudResultsError)setTimeout(loadCloudResults,0);
+ if(!plLoaded&&!plLoading&&!plError)setTimeout(loadPlOnline,0);
  if(onlineUserId&&!kotWinnersLoaded&&!kotWinnersLoading&&!kotWinnersError)setTimeout(loadKotWinners,0);
  const pid=ui.playerStats,p=db.players.find(p=>p.onlineId===pid);
  if(!p||p.isDeleted)return `<div class="notice">Spieler nicht gefunden.</div>${btn('← Zurück',"go('stats')")}`;
@@ -671,7 +783,7 @@ function playerStats(){
  card('🎯 Wurfstatistik',row('Geworfene Bälle',shots)+row('Treffer',hits)+row('Trefferquote',formatPct(hits,shots))+row('Trickshot-Versuche',trickAttempts||complete?trickAttempts:'–')+row('Trickshot-Trefferquote',formatPct(trickHits,trickAttempts)))+
  card('🏁 Finishstatistik',row('Finishversuche',finishAttempts||complete?finishAttempts:'–')+row('Erfolgreiche Finishes',finishHits||complete?finishHits:'–')+row('Finishquote',formatPct(finishHits,finishAttempts))+row('Normale Finishes',normalFinishes||complete?normalFinishes:'–')+row('Kombifinishes',comboFinishes||complete?comboFinishes:'–')+row('Bombenfinishes',bombFinishes||complete?bombFinishes:'–')+row('Death-Cup-Finishes',deathCupFinishes||complete?deathCupFinishes:'–')+row('Island-Finishes',islandFinishes||complete?islandFinishes:'–'))+
  card('💣 Spezialstatistik',row('Bomben',bombs)+row('Kombinationen',combos)+row('Island-Versuche',islandAttempts)+row('Island-Treffer',islandHits)+row('Island-Trefferquote',formatPct(islandHits,islandAttempts))+row('Becherdifferenz',(()=>{const d=gs.reduce((v,g)=>{const a=g.player_a===pid,s=a?g.side_a:g.side_b,o=a?g.side_b:g.side_a;return v+(Number(s?.remaining)||0)-(Number(o?.remaining)||0)},0);return (d>0?'+':'')+d})()))+
- (complete<gs.length?`<p class="muted">Hinweis: Average und neue Detailwerte sind nur für die ${complete} Spiele ab V2.7 verfügbar. Ältere Ergebnisse bleiben erhalten.</p>`:'')+achievementMarkup(pid);
+ (complete<gs.length?`<p class="muted">Hinweis: Average und neue Detailwerte sind nur für die ${complete} Spiele ab V2.7 verfügbar. Ältere Ergebnisse bleiben erhalten.</p>`:'')+achievementMarkup(pid)+formationCollectionMarkup(pid);
 }
 async function saveFriendlyOnline(g){
  const a=cloudId(g.a),b=cloudId(g.b),winner=cloudId(g.winner);
@@ -707,7 +819,7 @@ function friendship(){
 function pairPicker(ids){const ps=ids||db.players.filter(p=>!p.isDeleted).filter((p,i,arr)=>arr.findIndex(q=>q.name.toLocaleLowerCase('de')===p.name.toLocaleLowerCase('de'))===i).map(p=>p.id);return `<div class="field"><label style="color:#69baff;font-weight:800">Spieler 1</label><select id="p1">${ps.map(p=>`<option value="${p}">${esc(name(p))}</option>`).join('')}</select></div><div class="field"><label style="color:#ff788e;font-weight:800">Spieler 2</label><select id="p2">${ps.map((p,i)=>`<option value="${p}" ${i===1?'selected':''}>${esc(name(p))}</option>`).join('')}</select></div>`}
 function startTraining(){if(!requireProfile())return;startMatch(db.current,'COM','training',null,Number(document.getElementById('difficulty').value),document.getElementById('trainingRerack').value==='yes')}
 function startFriendly(){if(db.players.length<2)return showAppAlert('Erstelle zuerst mindestens zwei Profile.');const a=document.getElementById('p1').value,b=document.getElementById('p2').value;if(a===b)return showAppAlert('Bitte zwei unterschiedliche Spieler wählen.');startMatch(a,b,'friendly')}
-function newSide(){return {achievementConsecutiveMisses:0,achievementMissStreak15:false,achievementMissedMatchballs:0,achievementTurnHits:0,achievementTurnCups:0,achievementTurnBombFinishes:0,achievementMaxTurn:0,achievementFirstTurn:0,achievementLastTurn:0,achievementReceivedSix:false,achievementSix:false,achievementMissStart:0,achievementColdStart:false,achievementPantsTurns:0,achievementPantsStartTurn:0,achievementPantsAward:false,achievementPantsActive:false,achievementFirstHitDone:false,achievementComboFinish:false,achievementFourFinish:false,achievementDeathCup:false,achievementOwnGoal:false,achievementComeback:false,turns:0,finishAttempts:0,finishHits:0,normalFinishes:0,comboFinishes:0,bombFinishes:0,deathCupFinishes:0,islandFinishes:0,trickAttempts:0,trickHits:0,islandAttempts:0,islandHits:0,cups:Array.from({length:10},(_,i)=>i),layout:10,positions:formationCoords(10,0),reracked:false,shots:0,hits:0,bombs:0,combos:0}}
+function newSide(){return {achievementFormations:[],achievementEggsOfSteel:false,achievementConsecutiveMisses:0,achievementMissStreak15:false,achievementMissedMatchballs:0,achievementTurnHits:0,achievementTurnCups:0,achievementTurnBombFinishes:0,achievementMaxTurn:0,achievementFirstTurn:0,achievementLastTurn:0,achievementReceivedSix:false,achievementSix:false,achievementMissStart:0,achievementColdStart:false,achievementPantsTurns:0,achievementPantsStartTurn:0,achievementPantsAward:false,achievementPantsActive:false,achievementFirstHitDone:false,achievementComboFinish:false,achievementFourFinish:false,achievementDeathCup:false,achievementOwnGoal:false,achievementComeback:false,turns:0,finishAttempts:0,finishHits:0,normalFinishes:0,comboFinishes:0,bombFinishes:0,deathCupFinishes:0,islandFinishes:0,trickAttempts:0,trickHits:0,islandAttempts:0,islandHits:0,cups:Array.from({length:10},(_,i)=>i),layout:10,positions:formationCoords(10,0),reracked:false,shots:0,hits:0,bombs:0,combos:0}}
 function formationCoords(n,v){
  const pattern=(formationPatterns[n]||formationPatterns[10])[v]||(formationPatterns[n]||formationPatterns[10])[0];
  const maxRow=Math.max(...pattern.map(([r])=>r));
@@ -856,10 +968,10 @@ function game(){
  const a=match.a,b=match.b,owner=match.turn;
  const notice=match.islandChoice?(match.islandChoice.kind==='hit'?'🏝️ Island getroffen! Gegner wählt einen zusätzlichen Becher.':'🏝️ Island verfehlt! Wähle einen eigenen Becher zum Entfernen.'):ui.islandActive?'🏝️ Island angesagt! Alleinstehenden Becher treffen oder auf den Tisch tippen.':ui.ownGoal?`⚽ Eigentor von ${esc(name([match.a,match.b][match.turn]))}: Tippe einen eigenen Becher an.`:match.pending?'💣 Bombe! Wähle die markierten Becher.':match.finished?'🏆 Spiel beendet.':match.awaitingTrick?'🎩 Wähle einen Trickshot für Rüfner 3000.':match.bonusPhase?`🎩 Trickshot: ${match.bonusType==null?'Frei wählbar':esc(trickNames[match.bonusType])} · jetzt ausführen!${trickCount()?' · danach noch ein Trickshot':''}`:`🎯 ${esc(name([a,b][owner]))} ist dran · Wurf ${match.round.length+1} von 2${trickCount()?' · '+trickCount()+' Trickshot(s) vorgemerkt':''}`;
  const controls=`<div class="game-actions">${btn('↶','undoShot()','secondary action-icon undo-icon')}${canRerack()?btn('🔄','showRerack()','secondary action-icon'):''}${!match.finished&&isHumanTurn()&&!match.pending&&!match.bonusPhase&&!match.awaitingTrick&&match.round.length<2?btn('🎩','requestTrick()','secondary action-icon'):''}${ui.ownGoal?btn('✕','cancelOwnGoal()','secondary action-icon own-goal-cancel'):''}${!ui.ownGoal&&!match.finished&&match.kind!=='training'&&!match.pending&&!match.islandChoice?btn('💀','deathCup()','secondary action-icon')+btn('⚽','ownGoal()','secondary action-icon'):''}${!match.finished&&!match.pending&&!match.islandChoice&&!isComTurn()&&(ui.islandActive||canIsland())?`<button class="btn secondary action-icon island-action ${ui.islandActive?'island-on':''}" onclick="toggleIsland()" aria-label="Island ansagen">🏝️</button>`:''}</div>`;
- return `<div class="game-screen">${(match.pending||match.islandChoice||ui.islandActive||match.bonusPhase||match.awaitingTrick||ui.ownGoal)?`<div class="fullscreen-status" aria-live="polite">${notice}</div>`:''}<div class="table-with-actions"><div class="matchstack" onclick="boardTableMiss(event)"><div class="table-side-label player-top ${owner===1?'is-active':''}">${avatar(b)}<div class="player-label"><span class="player-status"><strong>${esc(name(b))}</strong>${comDifficultyLabel(match,b)}${owner===1?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${cupBoard(1)}<div class="table-middle-line"></div>${cupBoard(0)}<div class="table-side-label player-bottom ${owner===0?'is-active':''}">${avatar(a)}<div class="player-label"><span class="player-status"><strong>${esc(name(a))}</strong>${comDifficultyLabel(match,a)}${owner===0?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${controls}<button class="live-stats-tab" onclick="event.stopPropagation();openLiveStats()" aria-label="Live-Matchstatistik öffnen" title="Live-Matchstatistik">STATISTIK</button><button class="game-exit" onclick="cancelMatch()" aria-label="Spiel abbrechen">✕</button></div></div>${liveStatsMarkup()}${ui.rerack?rerackPanel():''}${ui.pantsFlash&&Date.now()<ui.pantsFlash.until?`<div class="trick-flash" role="alert" aria-live="assertive" onclick="dismissPantsFlash(event)" ontouchend="event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">${esc(ui.pantsFlash.label)}</div><div class="trick-flash-task">Antippen zum Schliessen</div></div></div>`:''}${ui.trickFlash&&Date.now()<ui.trickFlash.until?`<div class="trick-flash" role="status" aria-live="polite" onclick="dismissTrickFlash();event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">🎩 TRICKSHOT!</div><div class="trick-flash-task">${esc(ui.trickFlash.label)}</div></div></div>`:''}${match.awaitingTrick?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Trickshot für COM wählen"><div class="trick-choice-modal"><div class="trick-choice-title">🎩 RÜFNER 3000 TRICKSHOT!</div><p>Welchen Trickshot muss der COM machen?</p><div class="trick-choice-grid">${trickNames.map((t,i)=>`<button class="btn secondary" onclick="chooseComTrick(${i})">${esc(t)}</button>`).join('')}</div></div></div>`:''}${ui.deathCup&&!match.finished?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Death Cup Sieger wählen"><div class="trick-choice-modal"><div class="trick-choice-title">💀 DEATH CUP!</div><p>Wer ist der Sieger?</p><div class="trick-choice-grid">${btn('🔵 '+esc(name(match.a)),'chooseDeathCupWinner(0)')}${btn('🔴 '+esc(name(match.b)),'chooseDeathCupWinner(1)')}</div><p>${btn('Abbrechen','cancelDeathCup()','secondary')}</p></div></div>`:''}${match.finished?`<div class="victory-overlay" role="dialog" aria-modal="true" aria-label="Spiel beendet"><div class="victory-card"><div class="victory-trophy">🏆</div><h2>${esc(name(match.winner))} gewinnt!</h2>${match.kind==='training'||match.kind==='king'?'':'<p>Was möchtest du mit dem Ergebnis machen?</p>'}<div class="victory-buttons">${match.kind==='training'?btn('🏠 Zurück zum Menü','finishMatch()'):match.kind==='king'?btn(cloudSaving?'Speichert online …':'📊 Weiter zur Match-Statistik','finishMatch()',cloudSaving?'secondary':''):btn(match.kind==='league'?'🏆 Ergebnis abschliessen':cloudSaving?'Speichert online …':'💾 Ergebnis speichern','finishMatch()',cloudSaving?'secondary':'')+(match.kind==='league'?'':btn('Nicht speichern','discardFinishedMatch()','secondary'))}${cloudSaving||match.kingOnlineSaved?'':btn('↶ Letzten Wurf rückgängig','undoShot()','secondary')}</div></div></div>`:''}<div class="panel match-stats"><div class="row between"><span class="muted">${esc(name(a))}: ${match.sides[0].hits}/${match.sides[0].shots} Treffer · ${match.sides[0].bombs} Bomben</span><span class="muted">${esc(name(b))}: ${match.sides[1].hits}/${match.sides[1].shots} Treffer · ${match.sides[1].bombs} Bomben</span></div></div></div>`;
+ return `<div class="game-screen">${(match.pending||match.islandChoice||ui.islandActive||match.bonusPhase||match.awaitingTrick||ui.ownGoal)?`<div class="fullscreen-status" aria-live="polite">${notice}</div>`:''}<div class="table-with-actions"><div class="matchstack" onclick="boardTableMiss(event)"><div class="table-side-label player-top ${owner===1?'is-active':''}">${avatar(b)}<div class="player-label"><span class="player-status"><strong>${esc(name(b))}</strong>${comDifficultyLabel(match,b)}${owner===1?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${cupBoard(1)}<div class="table-middle-line"></div>${cupBoard(0)}<div class="table-side-label player-bottom ${owner===0?'is-active':''}">${avatar(a)}<div class="player-label"><span class="player-status"><strong>${esc(name(a))}</strong>${comDifficultyLabel(match,a)}${owner===0?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${controls}<button class="live-stats-tab" onclick="event.stopPropagation();openLiveStats()" aria-label="Live-Matchstatistik öffnen" title="Live-Matchstatistik">STATISTIK</button><button class="game-exit" onclick="cancelMatch()" aria-label="Spiel abbrechen">✕</button></div></div>${liveStatsMarkup()}${ui.rerack?rerackPanel():''}${ui.pantsFlash&&Date.now()<ui.pantsFlash.until?`<div class="trick-flash" role="alert" aria-live="assertive" onclick="dismissPantsFlash(event)" ontouchend="event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">${esc(ui.pantsFlash.label)}</div><div class="trick-flash-task">Antippen zum Schliessen</div></div></div>`:''}${ui.trickFlash&&Date.now()<ui.trickFlash.until?`<div class="trick-flash" role="status" aria-live="polite" onclick="dismissTrickFlash();event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">🎩 TRICKSHOT!</div><div class="trick-flash-task">${esc(ui.trickFlash.label)}</div></div></div>`:''}${match.awaitingTrick?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Trickshot für COM wählen"><div class="trick-choice-modal"><div class="trick-choice-title">🎩 RÜFNER 3000 TRICKSHOT!</div><p>Welchen Trickshot muss der COM machen?</p><div class="trick-choice-grid">${trickNames.map((t,i)=>`<button class="btn secondary" onclick="chooseComTrick(${i})">${esc(t)}</button>`).join('')}</div></div></div>`:''}${ui.deathCup&&!match.finished?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Death Cup Sieger wählen"><div class="trick-choice-modal"><div class="trick-choice-title">💀 DEATH CUP!</div><p>Wer ist der Sieger?</p><div class="trick-choice-grid">${btn('🔵 '+esc(name(match.a)),'chooseDeathCupWinner(0)')}${btn('🔴 '+esc(name(match.b)),'chooseDeathCupWinner(1)')}</div><p>${btn('Abbrechen','cancelDeathCup()','secondary')}</p></div></div>`:''}${match.finished?`<div class="victory-overlay" role="dialog" aria-modal="true" aria-label="Spiel beendet"><div class="victory-card"><div class="victory-trophy">🏆</div><h2>${esc(name(match.winner))} gewinnt!</h2>${match.kind==='training'?'':'<p>Was möchtest du mit dem Ergebnis machen?</p>'}<div class="victory-buttons">${match.kind==='training'?btn('🏠 Zurück zum Menü','finishMatch()'):match.kind==='king'?btn(cloudSaving?'Speichert online …':'📊 Weiter zur Match-Statistik','finishMatch()',cloudSaving?'secondary':''):btn(cloudSaving?'Speichert online …':match.kind==='league'?'🏆 Ergebnis abschliessen':'💾 Ergebnis speichern','finishMatch()',cloudSaving?'secondary':'')}${match.kind!=='training'&&!cloudSaving&&!match.kingOnlineSaved&&!match.plOnlineSaved?btn('Nicht speichern','discardFinishedMatch()','secondary'):''}${cloudSaving||match.kingOnlineSaved||match.plOnlineSaved?'':btn('↶ Letzten Wurf rückgängig','undoShot()','secondary')}</div></div></div>`:''}<div class="panel match-stats"><div class="row between"><span class="muted">${esc(name(a))}: ${match.sides[0].hits}/${match.sides[0].shots} Treffer · ${match.sides[0].bombs} Bomben</span><span class="muted">${esc(name(b))}: ${match.sides[1].hits}/${match.sides[1].shots} Treffer · ${match.sides[1].bombs} Bomben</span></div></div></div>`;
 }
 function snapshot(){match.undo.push(JSON.stringify({...match,undo:[]}));if(match.undo.length>30)match.undo.shift()}
-function undoShot(){if(!match?.undo.length||cloudSaving||match.kingOnlineSaved)return;const old=match.undo.pop(),remaining=match.undo;match=JSON.parse(old);match.undo=remaining;ui.rerack=false;ui.islandActive=false;ui.pantsFlash=null;clearTimeout(pantsFlashTimer);render()}
+function undoShot(){if(!match?.undo.length||cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;const old=match.undo.pop(),remaining=match.undo;match=JSON.parse(old);match.undo=remaining;ui.rerack=false;ui.islandActive=false;ui.pantsFlash=null;clearTimeout(pantsFlashTimer);render()}
 function removeCups(side,cups){
  const s=match.sides[side],before=s.cups.length;
  s.cups=s.cups.filter(c=>!cups.includes(c));
@@ -923,7 +1035,7 @@ function isSecondThrowFinishChance(){
  return first.cup!==undefined && remaining>=2 && remaining<=4;
 }
 function recordHit(side,c){
- const own=match.sides[match.turn];own.achievementConsecutiveMisses=0;own.achievementTurnHits=(own.achievementTurnHits||0)+1;const lastCup=match.sides[side].cups.length===1;const secondFinish=isSecondThrowFinishChance();const firstRegular=match.round.length===0&&!match.bonusPhase&&!match.comboActive&&!match.comboBonusThrows;own.shots++;own.hits++;if((secondFinish||ui.islandActive&&match.sides[side].cups.length===2)&&!lastCup)own.finishAttempts++;if(ui.islandActive){own.islandAttempts++;own.islandHits++;}if(lastCup){own.finishAttempts++;own.finishHits++;own.normalFinishes++;if(firstRegular)match.halfTurnWinner=match.turn;}if(match.bonusPhase){own.trickAttempts++;own.trickHits++;}
+ const own=match.sides[match.turn];own.achievementConsecutiveMisses=0;own.achievementTurnHits=(own.achievementTurnHits||0)+1;const lastCup=match.sides[side].cups.length===1;const secondFinish=isSecondThrowFinishChance();const firstRegular=match.round.length===0&&!match.bonusPhase&&!match.comboActive&&!match.comboBonusThrows;own.shots++;own.hits++;if((secondFinish||ui.islandActive&&match.sides[side].cups.length===2)&&!lastCup)own.finishAttempts++;if(ui.islandActive){own.islandAttempts++;own.islandHits++;if(match.kind!=='training'&&own.cups.length===1)own.achievementEggsOfSteel=true;}if(lastCup){own.finishAttempts++;own.finishHits++;own.normalFinishes++;if(firstRegular)match.halfTurnWinner=match.turn;}if(match.bonusPhase){own.trickAttempts++;own.trickHits++;}
  if(match.bonusPhase){removeCups(side,[c]);finishTrick();return}
  const island=!!ui.islandActive;ui.islandActive=false;
  if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({side,cup:c,island});
@@ -1082,8 +1194,24 @@ function chooseDeathCupWinner(side){
 }
 function ownGoal(){if(!match||match.kind==='training'||match.finished||match.pending)return;ui.ownGoal=true;ui.rerack=false;render()}
 function cancelOwnGoal(){ui.ownGoal=false;render()}
-function discardFinishedMatch(){if(!match?.finished)return;endLive();match=null;go('home')}
-function cancelMatch(){if(!match)return go('home');if(cloudSaving||match.kingOnlineSaved)return;showAppConfirm('Spiel wirklich verlassen? Nicht gespeicherte Daten gehen verloren.',()=>{endLive();match=null;go('home')})}
+function discardFinishedMatch(){
+ if(!match?.finished||cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
+ const discarded=match;
+ const discard=()=>{
+  if(match!==discarded||cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
+  const kind=match.kind;endLive();match=null;liveStatsOpen=false;
+  // King: only the unsaved individual match is discarded. Earlier rounds stay intact.
+  go(kind==='king'?'king':kind==='league'?'league':'home');
+ };
+ if(match.kind==='training'){discard();return;}
+ showAppConfirm('Das abgeschlossene Spiel und sämtliche Match-Statistiken gehen unwiderruflich verloren.',discard,
+  {title:'Wirklich nicht speichern?',acceptText:'Ja, Spiel verwerfen',cancelText:'Abbrechen',cancelFirst:true});
+}
+function cancelMatch(){
+ if(!match)return go('home');if(cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
+ if(match.finished&&match.kind!=='training')return discardFinishedMatch();
+ showAppConfirm('Spiel wirklich verlassen? Nicht gespeicherte Daten gehen verloren.',()=>{if(cloudSaving||match?.kingOnlineSaved||match?.plOnlineSaved)return;endLive();match=null;go('home')});
+}
 function showAntiCheat(onDismiss=null){
  if(document.getElementById('ruefner-anticheat'))return;
  const overlay=document.createElement('div');
@@ -1111,7 +1239,7 @@ function rejectShortMatch(){
 async function finishMatch(){
  if(!match?.finished||cloudSaving)return;
  if((['friendly','training'].includes(match.kind)||(match.kind==='king'&&kot?.matches===0))&&Number.isFinite(match.endedAt)&&Number.isFinite(match.startedAt)&&match.endedAt-match.startedAt<60000)return rejectShortMatch();
- if(match.kind==='league'){
+ if(match.kind==='league'&&!match.plOnlineSaved){
   const l=db.leagues.find(x=>x.id===match.ref?.league);
   if(!l||plCurrentNight(l)!==match.ref.night||plGame(l,match.ref.night,match.ref.stage)){
    showAppAlert('Diese Begegnung wurde bereits abgeschlossen oder ist gesperrt.');return;
@@ -1126,13 +1254,15 @@ async function finishMatch(){
   achievementOwnGoal:s.achievementOwnGoal,achievementComeback:s.achievementComeback,
   achievementMissStreak15:s.achievementMissStreak15,achievementMissedMatchballs:s.achievementMissedMatchballs,reracked:s.reracked,
   achievementFirstHitDone:s.achievementFirstHitDone,
+  achievementFormations:match.kind==='training'?[]:[...(s.achievementFormations||[])],
+  achievementEggsOfSteel:match.kind!=='training'&&s.achievementEggsOfSteel===true,
   achievementOpeningOpponentThrows:match.sides[1-i].shots===0}))};
  g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;
  if(['friendly','league','king'].includes(g.kind))g.sides.forEach(side=>{side.matchDurationMs=g.displayDurationMs;side.archiveKind=g.kind;});
  if(g.kind==='friendly'||g.kind==='league'||g.kind==='king'){
   cloudSaving=true;render();
-  try{if(g.kind==='league')await savePlOnline(g);else if(!match.kingOnlineSaved){await saveFriendlyOnline(g);if(g.kind==='king')match.kingOnlineSaved=true;}}
-  catch(e){cloudSaving=false;render();showAppAlert('Online-Speichern fehlgeschlagen: '+(e.message||'Unbekannter Fehler')+'\nDas Spiel ist noch offen. Bitte erneut versuchen.');return;}
+  try{if(g.kind==='league'){if(!match.plOnlineSaved)await savePlOnline(g);else{plLoaded=false;await loadPlOnline(true);if(!plLoaded)throw Error('Ergebnis ist bereits gespeichert. Aktualisierung fehlgeschlagen. Bitte erneut versuchen.');}}else if(!match.kingOnlineSaved){await saveFriendlyOnline(g);if(g.kind==='king')match.kingOnlineSaved=true;}}
+  catch(e){cloudSaving=false;render();showAppAlert((match.plOnlineSaved?'Ergebnis bereits gespeichert: ':'Online-Speichern fehlgeschlagen: ')+(e.message||'Unbekannter Fehler')+'\nBitte erneut versuchen.');return;}
   if(g.kind!=='king'){cloudSaving=false;endLive(g);}
  }
  if(g.kind==='league'){g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;completedMatchSummary=g;match=null;go('matchSummary');return;}
@@ -1263,7 +1393,7 @@ function startPlGame(lid,n,stage,a,b){
   const rows=leagueStandings(l),expected=stage==='final16'?[rows[0].pid,rows[1].pid]:stage==='third'?[rows[2].pid,rows[3].pid]:[];
   if(a!==expected[0]||b!==expected[1])return;
   // Platz 1 bzw. 3 beginnt und spielt ROT.
-  beginMatch(a,b,'league',{league:lid,night:n,stage},0);return;
+  beginMatch(b,a,'league',{league:lid,night:n,stage},0,1);return;
  }
  startMatch(a,b,'league',{league:lid,night:n,stage});
 }
@@ -1526,7 +1656,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=53').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=54').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
