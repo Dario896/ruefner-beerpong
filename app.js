@@ -62,7 +62,7 @@ function markAvatarVerified(pid){const p=player(pid);if(p&&!p.photoUploaded){p.p
 function avatar(i){if(i==='COM')return `<span class="avatar"><img src="ruefner-avatar.jpg" alt="Rüfner 3000"></span>`;const p=player(i),cfg=window.RUEFNER_SUPABASE;const url=p?.onlineId&&cfg?.url?cfg.url+'/storage/v1/object/public/player-avatars/'+encodeURIComponent(p.onlineId)+'/avatar.jpg'+(p.photo?.includes('?v=')?'?v='+encodeURIComponent(p.photo.split('?v=')[1]):''):p?.photo;return `<span class="avatar">${url?`<img src="${esc(url)}" alt="" onload="markAvatarVerified('${esc(i)}')" onerror="this.style.display='none';this.parentElement.textContent='${esc((p?.name||'?').slice(0,1).toUpperCase())}'">`:esc((p?.name||'🤖').slice(0,1).toUpperCase())}</span>`}
 function activeLeague(){return db.leagues.find(l=>!l.closed)}
 function isAdmin(){return db.current===db.admin}
-function reigningChampion(){const finished=db.leagues.filter(l=>l.online&&l.closed&&champion(l)).sort((a,b)=>new Date(b.created)-new Date(a.created));return finished.length?champion(finished[0]):null}
+function reigningChampion(){const finished=db.leagues.filter(l=>l.online&&champion(l)).sort((a,b)=>new Date(b.created)-new Date(a.created));return finished.length?champion(finished[0]):null}
 function go(v){
  if(view==='spectator'&&v!=='spectator'){watchId=null;liveStatsOpen=false;}
  if((v==='king'||v==='kingArchive')&&!onlineUserId)return showAppAlert('Bitte zuerst unter 🔐 Online anmelden.');
@@ -73,18 +73,19 @@ function go(v){
  window.history.pushState({ruefnerView:v,profileId:selectedProfileId},'','#'+v);
  view=v;ui={};profileZoom=false;render();
  if(v==='stats'&&onlineUserId)setTimeout(()=>{refreshCloudResults();refreshPlOnline();loadKotWinners(true)},0);
- if(v==='league')setTimeout(()=>loadPlOnline(true),0);
+ if(v==='league'||(v==='profiles'&&onlineUserId))setTimeout(()=>loadPlOnline(true),0);
 }
 function openPlayerProfile(pid){
  selectedProfileId=pid;profileZoom=false;profileStatusEditor=false;
  window.history.pushState({ruefnerView:'profileDetail',profileId:pid},'','#profile-'+encodeURIComponent(pid));
- view='profileDetail';ui={};render();
+ view='profileDetail';ui={};render();if(onlineUserId)setTimeout(()=>loadPlOnline(true),0);
 }
 function closeProfileZoom(){profileZoom=false;render()}
 function openProfileZoom(){profileZoom=true;render()}
 window.addEventListener('popstate',()=>{
  // Keep the prank visible during internal history navigation; never trap system Back.
  if(document.getElementById('ruefner-anticheat'))return;
+ if(plCelebration){window.history.pushState({ruefnerView:view},'','#'+view);return;}
  if(view==='spectator'){if(liveStatsOpen){liveStatsOpen=false;render();window.history.pushState({ruefnerView:'spectator'},'','#spectator');}else{watchId=null;watchRow=null;view='home';ui={};render();refreshLive();}return;}
  if(view==='matchSummary'&&archiveReturn){restoreArchiveParent();return;}
  // Device/browser Back closes the live statistics overlay without leaving the match.
@@ -128,8 +129,25 @@ function header(){
  const account=onlineNavRole==='player'?'<a class="btn secondary" href="online.html?logout=1">🚪 Abmelden</a>':`<a class="btn secondary" href="online.html">${visibleRole()==='admin'?'👑 Admin':'🔐 Online'}</a>`;
  return `<div class="top"><div class="brand" onclick="go('home')" style="cursor:pointer"><span class="brand-lines"><span class="brand-main">Rüfner</span><span class="brand-accent">Beer Pong</span></span></div><div class="top-actions">${btn('☰ Menü',"go('home')",'secondary')}${account}</div></div>`;
 }
-function render(){recordVisibleFormations();queueLivePublish();const root=document.getElementById('app');let body='';try{body=({home,profiles,profileDetail,training,friendship,league,stats,playerStats,plPlayerDetail:plPlayerStats,rules,game,history:historyPage,firstThrow,matchSummary:matchSummaryPage,king:kingPage,friendArchive,kingArchive,spectator:spectatorPage})[view]?.()||home()}catch(e){body=`<div class="notice">Fehler: ${esc(e.message)}</div>${btn('Zurück',"go('home')")}`};root.innerHTML=`<div class="shell ${['game','spectator'].includes(view)?'shell-game':''}">${['game','spectator'].includes(view)?'':header()}${body}${['game','spectator'].includes(view)?'':'<footer>Rüfner Beer Pong</footer>'}</div>${appDialogMarkup()}${profileZoomMarkup()}${profileStatusEditorMarkup()}`}
-let appDialog=null;
+function render(){recordVisibleFormations();queueLivePublish();const root=document.getElementById('app');let body='';try{body=({home,profiles,profileDetail,training,friendship,league,stats,playerStats,plPlayerDetail:plPlayerStats,rules,game,history:historyPage,firstThrow,matchSummary:matchSummaryPage,king:kingPage,friendArchive,kingArchive,spectator:spectatorPage})[view]?.()||home()}catch(e){body=`<div class="notice">Fehler: ${esc(e.message)}</div>${btn('Zurück',"go('home')")}`};root.innerHTML=`<div class="shell ${['game','spectator'].includes(view)?'shell-game':''}" ${plCelebration?'inert':''}>${['game','spectator'].includes(view)?'':header()}${body}${['game','spectator'].includes(view)?'':'<footer>Rüfner Beer Pong</footer>'}</div>${appDialogMarkup()}${profileZoomMarkup()}${profileStatusEditorMarkup()}${plChampionBannerMarkup()}`}
+let appDialog=null,plCelebration=null;
+function plChampionBannerMarkup(){
+ if(!plCelebration)return '';
+ const ready=Date.now()>=plCelebration.unlockAt;
+ const colors=['#ffd36b','#fff3be','#ffa83e','#5fdaff','#ff7e88','#7cf0ac'];
+ const confetti=ready?'':Array.from({length:42},(_,i)=>`<i style="--x:${(i*73+17)%100}%;--delay:${(i%13)*.09}s;--fall:${2.8+(i%7)*.28}s;--spin:${360+(i%5)*180}deg;--drift:${(i%2?1:-1)*(25+i%8*12)}px;background:${colors[i%colors.length]}"></i>`).join('');
+ return `<div class="pl-champion-overlay" role="dialog" aria-modal="true" aria-label="Premier League Sieger"><div class="pl-confetti" aria-hidden="true">${confetti}</div><div class="pl-champion-card"><div class="pl-champion-trophy">🏆</div><div class="pl-champion-kicker">PREMIER LEAGUE CHAMPION</div><h2>${esc(name(plCelebration.winner))}</h2><p>hat die Premier League gewonnen!</p><div class="pl-champion-score">${plCelebration.wins} : ${plCelebration.losses}</div><p class="muted">Herzlichen Glückwunsch! 👑</p><button class="btn pl-champion-continue" onclick="closePlCelebration()" ${ready?'':'disabled'}>${ready?'Weiter':'Weiter in 5 Sekunden'}</button></div></div>`;
+}
+function showPlCelebration(receipt){
+ if(!receipt?.champion)return;
+ plCelebration={winner:plLocalId(receipt.champion),wins:Number(receipt.wins),losses:Number(receipt.losses),unlockAt:Date.now()+5000};
+ render();
+ setTimeout(()=>{if(plCelebration)render()},5000);
+}
+function closePlCelebration(){
+ if(!plCelebration||Date.now()<plCelebration.unlockAt)return;
+ plCelebration=null;render();
+}
 function showAppAlert(message){appDialog={type:'alert',message:String(message)};render();}
 function showAppConfirm(message,onAccept,labels={}){appDialog={type:'confirm',message:String(message),onAccept,...labels};render();}
 function closeAppDialog(){appDialog=null;render();}
@@ -432,17 +450,17 @@ async function loadPlOnline(force=false){
   db.games=db.games.filter(g=>!oldPL.has(g.id));
   db.leagues=db.leagues.filter(l=>!l.online);
   for(const row of seasons){
-   db.leagues.push({id:row.id,title:row.title,participants:[row.player_1,row.player_2,row.player_3,row.player_4].map(plLocalId),created:row.created_at,games:[],closed:false,online:true});
+   db.leagues.push({id:row.id,title:row.title,participants:[row.player_1,row.player_2,row.player_3,row.player_4].map(plLocalId),created:row.created_at,games:[],closed:false,online:true,finalBestOf:row.final_best_of==null?null:Number(row.final_best_of),finalSeeds:Array.isArray(row.final_seed_order)?row.final_seed_order.map(plLocalId):null});
   }
   for(const row of matches){
    const l=db.leagues.find(l=>l.id===row.season_id);if(!l)continue;
-   const g={id:row.id,date:row.played_at,a:plLocalId(row.player_a),b:plLocalId(row.player_b),winner:plLocalId(row.winner),kind:'league',forfait:row.side_a?.forfait===true||row.side_b?.forfait===true,ref:{league:row.season_id,night:row.night,stage:row.stage},sides:[row.side_a,row.side_b],displayDurationMs:row.side_a?.matchDurationMs??row.side_b?.matchDurationMs};
+   const g={id:row.id,date:row.played_at,a:plLocalId(row.player_a),b:plLocalId(row.player_b),winner:plLocalId(row.winner),kind:'league',forfait:row.side_a?.forfait===true||row.side_b?.forfait===true,ref:{league:row.season_id,night:row.night,stage:row.stage,...(row.night===16?{gameNo:Number(row.final_game_no||1),starter:row.final_starter?plLocalId(row.final_starter):null}:{})},sides:[row.side_a,row.side_b],displayDurationMs:row.side_a?.matchDurationMs??row.side_b?.matchDurationMs};
    db.games.push(g);l.games.push(g.id);
   }
-  for(const l of db.leagues.filter(l=>l.online))l.closed=!!plGame(l,16,'final16')&&!!plGame(l,16,'third');
+  for(const l of db.leagues.filter(l=>l.online)){if(l.finalBestOf==null&&nightGames(l,16).length)l.finalBestOf=1;l.closed=!!champion(l)&&!!plFinalSeries(l,'third').winner;}
   plLoaded=true;
  }catch(e){plError=e.message||'Premier League konnte nicht geladen werden.';plLoaded=false;}
- finally{plLoading=false;if(view==='league'||view==='stats'||view==='playerStats')render()}
+ finally{plLoading=false;if(['league','stats','playerStats','profiles','profileDetail','plPlayerDetail'].includes(view))render()}
 }
 async function createPlOnline(){
  if(plSaving)return;
@@ -462,11 +480,14 @@ async function savePlOnline(g){
  if(!l?.online)throw Error('Keine Online-Saison. Bitte Premier League neu laden.');
  if(!l.participants.some(p=>plOnlineId(p)===user.id))throw Error('Nur Saisonspieler dürfen Resultate speichern.');
  // RPC validates canonical player ordering; the red starter may have been the second player.
- const pairs=g.ref.night<=15?(g.ref.stage==='semi1'||g.ref.stage==='semi2'?plPairs(l,g.ref.night)[g.ref.stage==='semi1'?0:1]:[plGame(l,g.ref.night,'semi1').winner,plGame(l,g.ref.night,'semi2').winner]):(g.ref.stage==='final16'?[leagueStandings(l)[0].pid,leagueStandings(l)[1].pid]:[leagueStandings(l)[2].pid,leagueStandings(l)[3].pid]);
+ const pairs=g.ref.night<=15?(g.ref.stage==='semi1'||g.ref.stage==='semi2'?plPairs(l,g.ref.night)[g.ref.stage==='semi1'?0:1]:[plGame(l,g.ref.night,'semi1').winner,plGame(l,g.ref.night,'semi2').winner]):plFinalPair(l,g.ref.stage);
  const idx=pairs.map(pid=>g.a===pid?0:1);
- const {error}=await client.rpc('ruefner_pl_record_match',{p_season:l.id,p_night:g.ref.night,p_stage:g.ref.stage,p_a:plOnlineId(pairs[0]),p_b:plOnlineId(pairs[1]),p_winner:plOnlineId(g.winner),p_side_a:g.sides[idx[0]],p_side_b:g.sides[idx[1]]});
+ const args={p_season:l.id,p_stage:g.ref.stage,p_a:plOnlineId(pairs[0]),p_b:plOnlineId(pairs[1]),p_winner:plOnlineId(g.winner),p_side_a:g.sides[idx[0]],p_side_b:g.sides[idx[1]]};
+ const bo3=g.ref.night===16&&l.finalBestOf===3;
+ if(g.ref.night===16&&l.finalBestOf==null)throw Error('Bitte zuerst das Finalabend-Update der Datenbank installieren.');
+ const {data,error}=await client.rpc(bo3?'ruefner_pl_record_final_match':'ruefner_pl_record_match',bo3?{...args,p_game_no:g.ref.gameNo,p_starter:plOnlineId(g.ref.starter),p_client_match_id:g.id}:{...args,p_night:g.ref.night});
  if(error)throw error;
- if(match?.id===g.id)match.plOnlineSaved=true;
+ if(match?.id===g.id){match.plOnlineSaved=true;if(bo3)match.plFinalReceipt=data;}
  plLoaded=false;await loadPlOnline(true);
  if(!plLoaded)throw Error('Ergebnis gespeichert, aber Aktualisierung fehlgeschlagen. Bitte erneut auf Ergebnis abschliessen tippen.');
 }
@@ -727,10 +748,10 @@ function achievementRowsFor(pid){
   streak=win?streak+1:0;if(streak>=5)got.add(2);
   coldStreak=win&&Number(s.bombs)===0?coldStreak+1:0;if(coldStreak>=3)got.add(8);
  }
- const leagues=db.leagues.filter(l=>l.online&&l.closed&&champion(l)&&plOnlineId(champion(l))===pid).sort((a,b)=>new Date(a.created)-new Date(b.created));
+ const leagues=db.leagues.filter(l=>l.online&&champion(l)&&plOnlineId(champion(l))===pid).sort((a,b)=>new Date(a.created)-new Date(b.created));
  if(leagues.length)got.add(3);
  // Titelverteidigung nur bei unmittelbar aufeinanderfolgenden Saisons.
- const allSeasons=db.leagues.filter(l=>l.online&&l.closed&&champion(l)).sort((a,b)=>new Date(a.created)-new Date(b.created));
+ const allSeasons=db.leagues.filter(l=>l.online&&champion(l)).sort((a,b)=>new Date(a.created)-new Date(b.created));
  for(let i=1;i<allSeasons.length;i++)if(plOnlineId(champion(allSeasons[i]))===pid&&plOnlineId(champion(allSeasons[i-1]))===pid)got.add(10);
  // Avatar-Datei kann ohne tatsächlichen Upload eine Standard-URL sein.
  if(p?.status?.trim()&&(p?.avatarCloudUploaded===true||p?.photoUploaded===true&&p?.onlineId===onlineUserId))got.add(22);
@@ -1241,7 +1262,7 @@ async function finishMatch(){
  if((['friendly','training'].includes(match.kind)||(match.kind==='king'&&kot?.matches===0))&&Number.isFinite(match.endedAt)&&Number.isFinite(match.startedAt)&&match.endedAt-match.startedAt<60000)return rejectShortMatch();
  if(match.kind==='league'&&!match.plOnlineSaved){
   const l=db.leagues.find(x=>x.id===match.ref?.league);
-  if(!l||plCurrentNight(l)!==match.ref.night||plGame(l,match.ref.night,match.ref.stage)){
+  if(!l||plCurrentNight(l)!==match.ref.night||(!(match.ref.night===16&&l.finalBestOf===3)&&plGame(l,match.ref.night,match.ref.stage,match.ref.gameNo||1))){
    showAppAlert('Diese Begegnung wurde bereits abgeschlossen oder ist gesperrt.');return;
   }
  }
@@ -1265,7 +1286,7 @@ async function finishMatch(){
   catch(e){cloudSaving=false;render();showAppAlert((match.plOnlineSaved?'Ergebnis bereits gespeichert: ':'Online-Speichern fehlgeschlagen: ')+(e.message||'Unbekannter Fehler')+'\nBitte erneut versuchen.');return;}
   if(g.kind!=='king'){cloudSaving=false;endLive(g);}
  }
- if(g.kind==='league'){g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;completedMatchSummary=g;match=null;go('matchSummary');return;}
+ if(g.kind==='league'){const receipt=match.plFinalReceipt;g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;completedMatchSummary=g;match=null;go('matchSummary');if(receipt?.champion)showPlCelebration(receipt);return;}
  if(g.kind==='training'){
   db.trainingAchievements=db.trainingAchievements||{};
   const t=db.trainingAchievements[match.a]||(db.trainingAchievements[match.a]={played:false,unbeatable:false});
@@ -1288,7 +1309,7 @@ async function finishMatch(){
    const l=db.leagues.find(l=>l.id===match.ref.league);
    if(l){
     if(!l.games.includes(g.id))l.games.push(g.id);
-    if(match.ref.night===16&&plGame(l,16,'final16')&&plGame(l,16,'third'))l.closed=true;
+    if(match.ref.night===16&&champion(l)&&plFinalSeries(l,'third').winner)l.closed=true;
    }
   }
  }
@@ -1354,7 +1375,7 @@ function matchSummaryPage(){
  const duration=archiveDuration(g);
  const rows=matchStatisticRows(g);
  const scoreA=Number(a.remaining||0),scoreB=Number(b.remaining||0);
- return `<div class="section"><h2>📊 Match-Statistik</h2><p class="muted">🏆 ${esc(name(g.winner))} hat gewonnen!</p>${archiveReturn&&g.date?`<p class="muted">${esc(new Date(g.date).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</p>`:''}${duration!=null?`<p class="muted">⏱️ Spielzeit: ${matchDuration(duration)}</p>`:''}${archiveReturn&&g.sides.some(s=>s.turns==null||s.finishAttempts==null)?'<p class="muted">Älteres Match: Nicht alle Detailwerte wurden erfasst.</p>':''}</div><div class="panel"><div class="table-wrap"><table class="table" style="width:100%;table-layout:fixed;text-align:center"><thead><tr><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.a)}<span>${esc(name(g.a))}${comDifficultyLabel(g,g.a)}</span></th><th style="width:40%;font-size:1.5em;white-space:nowrap">${scoreA} : ${scoreB}</th><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.b)}<span>${esc(name(g.b))}${comDifficultyLabel(g,g.b)}</span></th></tr></thead><tbody>${rows.map(([label,x,y])=>`<tr><td><strong>${esc(x)}</strong></td><td style="font-size:.85em">${esc(label)}</td><td><strong>${esc(y)}</strong></td></tr>`).join('')}</tbody></table></div></div><div style="margin:20px 0;text-align:center">${g.kind==='king'&&kot&&!archiveReturn?kot.winner?`<h3>👑 ${esc(name(kot.winner))} ist King of the Table!</h3>${btn('✓ Turnier beenden','closeMatchSummary()')}`:`<p><strong>Nächstes Match: ${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">${btn('▶ Nächstes Match starten','kingNextMatch()')}${btn('⏭ Spieler überspringen','kingSkipFromSummary()','secondary')}${btn('Durchgang abbrechen','kingAbortFromSummary()','danger')}</div>`:btn('✓ Statistik schliessen','closeMatchSummary()')}</div>`;
+ return `<div class="section"><h2>📊 Match-Statistik</h2><p class="muted">🏆 ${esc(name(g.winner))} hat gewonnen!</p>${g.kind==='league'&&g.ref?.night===16?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}${archiveReturn&&g.date?`<p class="muted">${esc(new Date(g.date).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</p>`:''}${duration!=null?`<p class="muted">⏱️ Spielzeit: ${matchDuration(duration)}</p>`:''}${archiveReturn&&g.sides.some(s=>s.turns==null||s.finishAttempts==null)?'<p class="muted">Älteres Match: Nicht alle Detailwerte wurden erfasst.</p>':''}</div><div class="panel"><div class="table-wrap"><table class="table" style="width:100%;table-layout:fixed;text-align:center"><thead><tr><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.a)}<span>${esc(name(g.a))}${comDifficultyLabel(g,g.a)}</span></th><th style="width:40%;font-size:1.5em;white-space:nowrap">${scoreA} : ${scoreB}</th><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.b)}<span>${esc(name(g.b))}${comDifficultyLabel(g,g.b)}</span></th></tr></thead><tbody>${rows.map(([label,x,y])=>`<tr><td><strong>${esc(x)}</strong></td><td style="font-size:.85em">${esc(label)}</td><td><strong>${esc(y)}</strong></td></tr>`).join('')}</tbody></table></div></div><div style="margin:20px 0;text-align:center">${g.kind==='king'&&kot&&!archiveReturn?kot.winner?`<h3>👑 ${esc(name(kot.winner))} ist King of the Table!</h3>${btn('✓ Turnier beenden','closeMatchSummary()')}`:`<p><strong>Nächstes Match: ${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">${btn('▶ Nächstes Match starten','kingNextMatch()')}${btn('⏭ Spieler überspringen','kingSkipFromSummary()','secondary')}${btn('Durchgang abbrechen','kingAbortFromSummary()','danger')}</div>`:btn('✓ Statistik schliessen','closeMatchSummary()')}</div>`;
 }
 function league(){archiveLeagueId=null;if(!plLoaded&&!plLoading&&!plError)setTimeout(()=>loadPlOnline(),0);const l=db.leagues.filter(x=>x.online).find(x=>!x.closed);return (plError?`<div class="notice">Online-Fehler: ${esc(plError)} ${btn('Erneut versuchen','refreshPlOnline()','secondary')}</div>`:plLoading?'<p class="muted">Premier League wird geladen …</p>':'')+ `<div class="section row between"><h2>🏆 Premier League</h2></div>${!l?`<div class="panel"><h3>Keine aktive Saison</h3><p class="muted">15 Nights und Finalabend.</p>${visibleRole()==='admin'?btn('Saison erstellen','createLeagueForm()'):''}</div>`:leagueDetail(l)}<div class="section"><h2>Saisonarchiv</h2></div>${db.leagues.filter(x=>x.online&&x.closed).map(x=>`<div class="panel"><strong>${esc(x.title)}</strong> ${btn('Ansehen',`showArchived('${x.id}')`,'secondary')}</div>`).join('')||'<p class="muted">Noch keine abgeschlossenen Saisons.</p>'}`}
 function createLeagueForm(){if(visibleRole()!=='admin')return showAppAlert('Nur der Administrator kann eine Saison erstellen.');if(db.leagues.some(l=>l.online&&!l.closed))return showAppAlert('Es läuft bereits eine Saison.');renderLeagueForm()}
@@ -1373,12 +1394,34 @@ function createLeague(){
 }
 const PL_PAIRS=[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]];
 function plPairs(l,n){return PL_PAIRS[(n-1)%3].map(pair=>pair.map(i=>l.participants[i]));}
-function plGame(l,n,stage){return nightGames(l,n).find(g=>g.ref?.stage===stage)}
+function plGame(l,n,stage,gameNo=1){return nightGames(l,n).find(g=>g.ref?.stage===stage&&(g.ref.gameNo||1)===gameNo)}
+function plFinalPair(l,stage){
+ const old=l.finalBestOf===1?plGame(l,16,stage):null;if(old)return [old.a,old.b];
+ const seeds=l.finalSeeds||leagueStandings(l).map(x=>x.pid);
+ return stage==='final16'?seeds.slice(0,2):stage==='third'?seeds.slice(2,4):[];
+}
+function plFinalSeries(l,stage){
+ const pair=plFinalPair(l,stage),games=nightGames(l,16).filter(g=>g.ref.stage===stage).sort((a,b)=>(a.ref.gameNo||1)-(b.ref.gameNo||1));
+ const needed=l.finalBestOf===3?2:1;
+ const wins=pair.map(pid=>games.filter(g=>g.winner===pid).length);
+ // Historical seasons may have been seeded under older ranking rules.
+ const winner=games.find(g=>games.filter(x=>x.winner===g.winner).length>=needed)?.winner||null;
+ return {pair,games,wins,winner,needed};
+}
+function plNextFinal(l){
+ if(l.finalBestOf!==3)return null;
+ for(let gameNo=1;gameNo<=3;gameNo++)for(const stage of ['third','final16']){
+  if(!plFinalSeries(l,stage).winner&&!plGame(l,16,stage,gameNo))return {stage,gameNo};
+ }
+ return null;
+}
+function plFinalGameLabel(g){return (g.ref.stage==='third'?'Kleines Finale':'Grosses Finale')+' · Spiel '+(g.ref.gameNo||1)}
+
 function plCurrentNight(l){for(let n=1;n<=15;n++)if(!nightResult(l,n))return n;return 16;}
 function plResultLine(g){if(g.forfait)return `<span class="badge">Forfait · ${esc(name(g.winner===g.a?g.b:g.a))} abwesend · Sieger: ${esc(name(g.winner))}</span>${visibleRole()==='admin'?btn('Forfait rückgängig',`plUndoForfait('${g.id}')`,'secondary'):''}`;const w=g.winner===g.a?0:1,loser=1-w;return `<button class="btn secondary" onclick="openPlArchive('${g.id}')">🔒 ${esc(name(g.winner))} ${g.sides[w].remaining}:0 ${esc(name(loser===0?g.a:g.b))} · 📊</button>`;}
-function startPlGame(lid,n,stage,a,b){
+function startPlGame(lid,n,stage,a,b,gameNo=1){
  const l=db.leagues.find(x=>x.id===lid);
- if(!l||!l.online||l.closed||plCurrentNight(l)!==n||plGame(l,n,stage))return showAppAlert('Diese Begegnung ist gesperrt.');
+ if(!l||!l.online||l.closed||plCurrentNight(l)!==n||plGame(l,n,stage,gameNo))return showAppAlert('Diese Begegnung ist gesperrt.');
  if(!onlineUserId||!l.participants.some(p=>plOnlineId(p)===onlineUserId))return showAntiCheat();
  if(n<=15){
   const pairs=plPairs(l,n);
@@ -1390,19 +1433,23 @@ function startPlGame(lid,n,stage,a,b){
    if(!x||!y||a!==x.winner||b!==y.winner)return;
   }else return;
  }else{
-  const rows=leagueStandings(l),expected=stage==='final16'?[rows[0].pid,rows[1].pid]:stage==='third'?[rows[2].pid,rows[3].pid]:[];
+  if(![1,3].includes(l.finalBestOf))return showAppAlert('Bitte zuerst das Datenbank-Update installieren.');
+  const expected=plFinalPair(l,stage);
   if(a!==expected[0]||b!==expected[1])return;
-  // Platz 1 bzw. 3 beginnt und spielt ROT.
-  beginMatch(b,a,'league',{league:lid,night:n,stage},0,1);return;
+  if(l.finalBestOf===3){const next=plNextFinal(l);if(!next||next.stage!==stage||next.gameNo!==gameNo)return showAppAlert('Diese Begegnung ist noch gesperrt.');}
+  else if(gameNo!==1)return;
+  // Höher platzierter Spieler beginnt Spiel 1 und 3, tieferer Spiel 2. Anwurf = ROT.
+  const starter=gameNo===2?b:a,other=starter===a?b:a;
+  beginMatch(other,starter,'league',{league:lid,night:n,stage,gameNo,starter},0,1);return;
  }
  startMatch(a,b,'league',{league:lid,night:n,stage});
 }
 function leagueGames(l){return l.games.map(i=>db.games.find(g=>g.id===i)).filter(Boolean)}
 function nightGames(l,n){return leagueGames(l).filter(g=>g.ref?.night===n)}
 function nightResult(l,n){const gs=nightGames(l,n),final=gs.find(g=>g.ref.stage==='final');return final?{winner:final.winner,runner:final.a===final.winner?final.b:final.a}:null}
-function leagueStandings(l){const ps=l.participants.map(pid=>({pid,points:0,nights:0,diff:0,bombs:0,combos:0,wins:0,losses:0,shots:0,hits:0,turns:0,cups:0,trickAttempts:0,trickHits:0,islandAttempts:0,islandHits:0,finishAttempts:0,finishHits:0}));for(let n=1;n<=15;n++){const result=nightResult(l,n);if(result){ps.find(x=>x.pid===result.winner).points+=5;ps.find(x=>x.pid===result.winner).nights++;ps.find(x=>x.pid===result.runner).points+=2}}for(const g of leagueGames(l)){if(g.forfait)continue;for(let i=0;i<2;i++){const pid=i===0?g.a:g.b,x=ps.find(p=>p.pid===pid);if(!x)continue;const side=g.sides[i],opp=g.sides[1-i];x.diff+=side.remaining-opp.remaining;x.bombs+=Number(side.bombs)||0;x.combos+=Number(side.combos)||0;x.shots+=Number(side.shots)||0;x.hits+=Number(side.hits)||0;x.turns+=Number(side.turns)||0;x.cups+=10-(Number(opp.remaining)||0);
- for(const k of ['trickAttempts','trickHits','islandAttempts','islandHits','finishAttempts','finishHits'])x[k]+=Number(side[k])||0;if(g.winner===pid)x.wins++;else x.losses++}}return ps.sort((a,b)=>b.points-a.points||b.nights-a.nights||b.diff-a.diff||b.bombs-a.bombs)}
-function leagueDetail(l){const standings=leagueStandings(l);const next=plCurrentNight(l);const done=nightGames(l,Math.min(next,16));return `<div class="hero"><div class="eyebrow">Saison ${esc(l.title)}</div><h1>${l.closed?'Saison abgeschlossen 👑':`Night ${next<=15?next:'16 · Finalabend'}`}</h1><p>${esc(l.participants.map(name).join(' · '))}</p></div><div class="panel"><h3>Rangliste · reguläre Saison</h3>${standingsTable(standings)}</div>${!l.closed?`<div class="panel"><h3>${next<=15?`Night ${next} · Halbfinals & Finale`:'Night 16 · Finalabend'}</h3>${next<=15?regularNight(l,next):finalNight(l)}</div>`:`<div class="panel"><h3>👑 Champion: ${esc(name(champion(l)))}</h3></div>`}<div class="panel"><h3>Alle Spielabende</h3>${Array.from({length:16},(_,i)=>{const gs=nightGames(l,i+1);return gs.length?`<details><summary>${i===15?'Finalabend':`Night ${i+1}`} · ${gs.length} Spiele</summary>${gs.map(g=>`<p>${plResultLine(g)}</p>`).join('')}</details>`:''}).join('')||'<p class="muted">Noch keine Spiele erfasst.</p>'}</div>`}
+function leagueStandings(l,includeFinals=false){const ps=l.participants.map(pid=>({pid,points:0,nights:0,diff:0,bombs:0,combos:0,wins:0,losses:0,shots:0,hits:0,turns:0,cups:0,trickAttempts:0,trickHits:0,islandAttempts:0,islandHits:0,finishAttempts:0,finishHits:0}));for(let n=1;n<=15;n++){const result=nightResult(l,n);if(result){ps.find(x=>x.pid===result.winner).points+=5;ps.find(x=>x.pid===result.winner).nights++;ps.find(x=>x.pid===result.runner).points+=2}}for(const g of leagueGames(l)){if(g.forfait||(!includeFinals&&g.ref?.night===16))continue;for(let i=0;i<2;i++){const pid=i===0?g.a:g.b,x=ps.find(p=>p.pid===pid);if(!x)continue;const side=g.sides[i],opp=g.sides[1-i];x.diff+=side.remaining-opp.remaining;x.bombs+=Number(side.bombs)||0;x.combos+=Number(side.combos)||0;x.shots+=Number(side.shots)||0;x.hits+=Number(side.hits)||0;x.turns+=Number(side.turns)||0;x.cups+=10-(Number(opp.remaining)||0);
+ for(const k of ['trickAttempts','trickHits','islandAttempts','islandHits','finishAttempts','finishHits'])x[k]+=Number(side[k])||0;if(g.winner===pid)x.wins++;else x.losses++}}return ps.sort((a,b)=>{if(l.finalSeeds?.length===4)return l.finalSeeds.indexOf(a.pid)-l.finalSeeds.indexOf(b.pid);return b.points-a.points||b.nights-a.nights||b.diff-a.diff||b.bombs-a.bombs})}
+function leagueDetail(l){const standings=leagueStandings(l);const next=plCurrentNight(l);const done=nightGames(l,Math.min(next,16));return `<div class="hero"><div class="eyebrow">Saison ${esc(l.title)}</div><h1>${l.closed?'Saison abgeschlossen 👑':`Night ${next<=15?next:'16 · Finalabend'}`}</h1><p>${esc(l.participants.map(name).join(' · '))}</p></div><div class="panel"><h3>Rangliste · reguläre Saison</h3>${standingsTable(standings)}</div>${!l.closed?`<div class="panel"><h3>${next<=15?`Night ${next} · Halbfinals & Finale`:'Night 16 · Finalabend'}</h3>${next<=15?regularNight(l,next):finalNight(l)}</div>`:`<div class="panel"><h3>👑 Champion: ${esc(name(champion(l)))}</h3>${finalNight(l)}</div>`}<div class="panel"><h3>Alle Spielabende</h3>${Array.from({length:16},(_,i)=>{const gs=nightGames(l,i+1);return gs.length?`<details><summary>${i===15?'Finalabend':`Night ${i+1}`} · ${gs.length} Spiele</summary>${gs.map(g=>`<div>${i===15?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}<p>${plResultLine(g)}</p></div>`).join('')}</details>`:''}).join('')||'<p class="muted">Noch keine Spiele erfasst.</p>'}</div>`}
 function plPlayerDetail(lid,pid){
  const l=db.leagues.find(x=>x.id===lid&&x.online);if(!l||!l.participants.includes(pid))return showAppAlert('Spieler nicht in dieser Saison.');
  ui.plDetail={lid,pid};
@@ -1413,7 +1460,7 @@ function plPlayerDetail(lid,pid){
 function plPlayerStats(){
  const {lid,pid}=ui.plDetail||{},l=db.leagues.find(x=>x.id===lid&&x.online);
  if(!l)return '<div class="notice">Saison nicht gefunden.</div>';
- const x=leagueStandings(l).find(x=>x.pid===pid);if(!x)return '<div class="notice">Spieler nicht gefunden.</div>';
+ const x=leagueStandings(l,true).find(x=>x.pid===pid);if(!x)return '<div class="notice">Spieler nicht gefunden.</div>';
  const p=player(pid),games=leagueGames(l).filter(g=>!g.forfait&&(g.a===pid||g.b===pid));
  let bestWin=null,bestLoss=null,turns=0,cups=0,normalFinishes=0,comboFinishes=0,bombFinishes=0,deathCupFinishes=0,islandFinishes=0;
  for(const g of games){
@@ -1504,13 +1551,22 @@ function regularNight(l,n){
  return semi+`<div class="panel"><strong>Finale</strong><p>${a&&b?esc(name(a.winner))+' – '+esc(name(b.winner)):'Wartet auf beide Halbfinals'}</p>${fin?plResultLine(fin):a&&b?btn('Finale spielen',`startPlGame('${l.id}',${n},'final','${a.winner}','${b.winner}')`)+plForfaitButton(l,n,'final',a.winner,b.winner):'<span class="muted">Gesperrt</span>'}</div>`;
 }
 function finalNight(l){
- const rows=leagueStandings(l);
- return [['third',rows[2].pid,rows[3].pid,'Kleines Finale'],['final16',rows[0].pid,rows[1].pid,'Grosses Finale']].map(([stage,a,b,label])=>{
-  const g=plGame(l,16,stage);
-  return `<div class="panel"><h3>${label}</h3><p>${esc(name(a))} – ${esc(name(b))}</p>${g?plResultLine(g):btn('Spielen',`startPlGame('${l.id}',16,'${stage}','${a}','${b}')`)}</div>`;
+ if(l.finalBestOf==null)return '<div class="notice">Das Datenbank-Update für den Finalabend muss zuerst installiert werden.</div>';
+ const bo3=l.finalBestOf===3,next=plNextFinal(l);
+ const label=stage=>stage==='third'?'Kleines Finale':'Grosses Finale';
+ const intro=bo3?`<div class="pl-final-intro"><strong>Best of 3 · 2 Siege zum Seriensieg</strong>${next?`<p>Als Nächstes: ${label(next.stage)} · Spiel ${next.gameNo}</p>`:''}</div>`:'';
+ return intro+['third','final16'].map(stage=>{
+  const series=plFinalSeries(l,stage),[a,b]=series.pair;
+  const games=Array.from({length:bo3?3:1},(_,i)=>{
+   const gameNo=i+1,g=plGame(l,16,stage,gameNo),starter=gameNo===2?b:a;
+   const playable=!l.closed&&(!bo3||(next?.stage===stage&&next.gameNo===gameNo));
+   const status=g?plResultLine(g):series.winner?'<span class="muted">Entfällt</span>':playable?btn('Spielen',`startPlGame('${l.id}',16,'${stage}','${a}','${b}',${gameNo})`):'<span class="muted">🔒 Gesperrt</span>';
+   return `<div class="pl-final-game">${bo3?`<div><strong>Spiel ${gameNo}</strong>${g||series.winner?'':`<span class="muted"> · Anwurf: ${esc(name(starter))}</span>`}</div>`:''}${status}</div>`;
+  }).join('');
+  return `<div class="panel pl-final-series"><h3>${label(stage)}</h3>${bo3?`<div class="pl-final-score"><span>${esc(name(a))}</span><strong>${series.wins[0]} : ${series.wins[1]}</strong><span>${esc(name(b))}</span></div>`:`<p>${esc(name(a))} – ${esc(name(b))}</p>`}${series.winner?`<p class="pl-final-winner">${stage==='final16'?'👑 Champion':'🥉 Platz 3'}: ${esc(name(series.winner))}</p>`:''}${games}</div>`;
  }).join('');
 }
-function champion(l){return leagueGames(l).find(g=>g.ref?.stage==='final16')?.winner}
+function champion(l){return plFinalSeries(l,'final16').winner}
 function plDeleteSeasonConfirm(lid){
  if(visibleRole()!=='admin')return;
  const l=db.leagues.find(x=>x.id===lid&&x.online);if(!l)return;
@@ -1638,7 +1694,7 @@ function openKingArchive(i){
  archiveReturn='kingArchive';completedMatchSummary=kingArchiveGame(r);go('matchSummary');
 }
 function archiveDuration(g){for(const v of [g.displayDurationMs,g.sides?.[0]?.matchDurationMs,g.sides?.[1]?.matchDurationMs]){if(v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0)return Number(v);}return null;}
-async function recoverArchiveDuration(g){if(archiveDuration(g)!=null)return;try{const client=await getCloudClient();let q=client.from('ruefner_live_matches').select('state,summary').eq('status','finished');if(g.kind==='friendly')q=q.eq('id',g.id);else if(g.kind==='league'&&g.ref)q=q.eq('state->>kind','league').eq('state->ref->>league',String(g.ref.league)).eq('state->ref->>night',String(g.ref.night)).eq('state->ref->>stage',String(g.ref.stage));else return;const {data,error}=await q;if(error)throw error;const rows=(data||[]).filter(r=>r.summary&&r.state&&r.summary.winner===plOnlineId(g.winner)&&[r.state.a,r.state.b].includes(plOnlineId(g.a))&&[r.state.a,r.state.b].includes(plOnlineId(g.b)));if(rows.length!==1)return;const r=rows[0];let duration=archiveDuration(r.summary);if(duration==null&&Number.isFinite(r.state.startedAt)&&Number.isFinite(r.state.endedAt)&&r.state.endedAt>=r.state.startedAt)duration=r.state.endedAt-r.state.startedAt;if(duration!=null){g.displayDurationMs=duration;if(view==='matchSummary'&&completedMatchSummary===g)render();}}catch(e){console.warn('Archiv-Spielzeit:',e.message);}}
+async function recoverArchiveDuration(g){if(archiveDuration(g)!=null)return;try{const client=await getCloudClient();let q=client.from('ruefner_live_matches').select('state,summary').eq('status','finished');if(g.kind==='friendly')q=q.eq('id',g.id);else if(g.kind==='league'&&g.ref){q=q.eq('state->>kind','league').eq('state->ref->>league',String(g.ref.league)).eq('state->ref->>night',String(g.ref.night)).eq('state->ref->>stage',String(g.ref.stage));if(g.ref.gameNo>1||g.ref.starter)q=q.eq('state->ref->>gameNo',String(g.ref.gameNo||1));}else return;const {data,error}=await q;if(error)throw error;const rows=(data||[]).filter(r=>r.summary&&r.state&&r.summary.winner===plOnlineId(g.winner)&&[r.state.a,r.state.b].includes(plOnlineId(g.a))&&[r.state.a,r.state.b].includes(plOnlineId(g.b)));if(rows.length!==1)return;const r=rows[0];let duration=archiveDuration(r.summary);if(duration==null&&Number.isFinite(r.state.startedAt)&&Number.isFinite(r.state.endedAt)&&r.state.endedAt>=r.state.startedAt)duration=r.state.endedAt-r.state.startedAt;if(duration!=null){g.displayDurationMs=duration;if(view==='matchSummary'&&completedMatchSummary===g)render();}}catch(e){console.warn('Archiv-Spielzeit:',e.message);}}
 function openFriendArchive(i){const r=archiveRows[i];if(!r?.side_a||!r?.side_b)return;archiveReturn='friendArchive';completedMatchSummary=archiveGame(r);go('matchSummary');recoverArchiveDuration(completedMatchSummary);}
 function openPlArchive(id){const g=db.games.find(x=>x.id===id&&x.kind==='league'&&!x.forfait);if(!g)return;archiveReturn=archiveLeagueId?'archivedLeague':'league';completedMatchSummary=g;go('matchSummary');recoverArchiveDuration(g);}
 let liveRows=[],watchId=null,watchRow=null,liveChannel=null,liveFetching=false,liveLast='',livePending=null,liveFinalQueue=[],liveWriting=false,liveHeartbeat=0,liveError='',liveOwner=null;
@@ -1656,7 +1712,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=54').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=55').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){

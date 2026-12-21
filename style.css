@@ -557,3 +557,30 @@ html.ac-active body::before,html.ac-active body::after{display:none!important;}
 .collection-dialog{max-height:calc(100dvh - 36px);overflow-y:auto}
 .collection-dialog p{margin-bottom:14px}
 @media(max-width:340px){.collection-grid{gap:5px}.collection-tile{padding:3px}}
+
+/* Premier League · Finalabend */
+.pl-final-intro{margin:0 0 14px;text-align:center;color:var(--text,#eee)}
+.pl-final-intro p{margin:7px 0 0;color:#e9c260;font-weight:700}
+.pl-final-series{padding:15px}
+.pl-final-score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;text-align:center;margin:10px 0 14px}
+.pl-final-score span{font-weight:700;overflow-wrap:anywhere;min-width:0}
+.pl-final-score strong{font-size:1.65rem;color:#f4cf72;white-space:nowrap}
+.pl-final-winner{color:#f4cf72;text-align:center;font-weight:800}
+.pl-final-game{display:grid;gap:6px;padding:10px 0;border-top:1px solid rgba(255,255,255,.1)}
+.pl-final-game .btn{width:100%;margin:0}
+.pl-final-game>.muted{padding:4px 0}
+.pl-champion-overlay{position:fixed;inset:0;z-index:30000;background:rgba(5,10,17,.88);display:grid;place-items:center;padding:20px;isolation:isolate;overflow:hidden;overscroll-behavior:contain}
+.pl-champion-card{position:relative;z-index:1;width:min(100%,420px);max-height:100%;overflow-y:auto;box-sizing:border-box;text-align:center;padding:28px 20px 24px;border:2px solid #e9bd5e;border-radius:24px;background:radial-gradient(ellipse at top,#55401d 0,#25251e 45%,#111c25 100%);box-shadow:0 0 65px rgba(255,193,75,.36),0 20px 60px rgba(0,0,0,.6);color:#fff7dd;animation:pl-champion-in .45s cubic-bezier(.18,.9,.3,1.2) both}
+.pl-champion-trophy{font-size:clamp(54px,16vw,88px);line-height:1.15;filter:drop-shadow(0 0 18px rgba(255,203,82,.55));margin-bottom:10px}
+.pl-champion-kicker{font-size:.8rem;font-weight:800;letter-spacing:.12em;color:#ffd979}
+.pl-champion-card h2{font-size:clamp(30px,8vw,48px);line-height:1.12;margin:12px 0 3px;color:#fff0b9;overflow-wrap:anywhere}
+.pl-champion-card p{margin:9px 0 14px}
+.pl-champion-score{color:#ffd979;font-weight:900;font-size:clamp(42px,11vw,65px);line-height:1.2;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.pl-champion-card .pl-champion-continue{margin:12px 0 0;width:100%;background:#f5ca68;color:#211808;font-weight:900;border:1px solid #ffe8a9;min-height:48px}
+.pl-champion-card .pl-champion-continue:disabled{opacity:.48;cursor:default}
+.pl-confetti{position:absolute;inset:0;z-index:2;overflow:hidden;pointer-events:none}
+.pl-confetti i{position:absolute;left:var(--x);top:-18px;width:9px;height:15px;border-radius:2px;animation:pl-confetti-fall var(--fall) var(--delay) linear both}
+.pl-confetti i:nth-child(3n){width:10px;height:10px;border-radius:50%}
+@keyframes pl-confetti-fall{0%{transform:translate3d(0,-20px,0) rotate(0deg);opacity:1}92%{opacity:1}100%{transform:translate3d(var(--drift),110vh,0) rotate(var(--spin));opacity:0}}
+@keyframes pl-champion-in{from{transform:translateY(16px) scale(.91);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.pl-confetti{display:none}.pl-champion-card{animation:none}}
