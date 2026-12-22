@@ -136,7 +136,7 @@ function plChampionBannerMarkup(){
  const ready=Date.now()>=plCelebration.unlockAt;
  const colors=['#ffd36b','#fff3be','#ffa83e','#5fdaff','#ff7e88','#7cf0ac'];
  const confetti=ready?'':Array.from({length:42},(_,i)=>`<i style="--x:${(i*73+17)%100}%;--delay:${(i%13)*.09}s;--fall:${2.8+(i%7)*.28}s;--spin:${360+(i%5)*180}deg;--drift:${(i%2?1:-1)*(25+i%8*12)}px;background:${colors[i%colors.length]}"></i>`).join('');
- return `<div class="pl-champion-overlay" role="dialog" aria-modal="true" aria-label="Premier League Sieger"><div class="pl-confetti" aria-hidden="true">${confetti}</div><div class="pl-champion-card"><div class="pl-champion-trophy">🏆</div><div class="pl-champion-kicker">PREMIER LEAGUE CHAMPION</div><h2>${esc(name(plCelebration.winner))}</h2><p>hat die Premier League gewonnen!</p><div class="pl-champion-score">${plCelebration.wins} : ${plCelebration.losses}</div><p class="muted">Herzlichen Glückwunsch! 👑</p><button class="btn pl-champion-continue" onclick="closePlCelebration()" ${ready?'':'disabled'}>${ready?'Weiter':'Weiter in 5 Sekunden'}</button></div></div>`;
+ return `<div class="pl-champion-overlay" role="dialog" aria-modal="true" aria-label="Premier League Sieger"><div class="pl-confetti" aria-hidden="true">${confetti}</div><div class="pl-champion-card"><div class="pl-champion-trophy">🏆</div><div class="pl-champion-kicker">PREMIER LEAGUE CHAMPION</div><h2>${esc(name(plCelebration.winner))}</h2><p>hat die Premier League gewonnen!</p><div class="pl-champion-score">${plCelebration.wins} : ${plCelebration.losses}</div><p class="muted">Herzlichen Glückwunsch!</p><button class="btn pl-champion-continue" onclick="closePlCelebration()" ${ready?'':'disabled'}>${ready?'Weiter':'Weiter in 5 Sekunden'}</button></div></div>`;
 }
 function showPlCelebration(receipt){
  if(!receipt?.champion)return;
@@ -1468,7 +1468,7 @@ function nightGames(l,n){return leagueGames(l).filter(g=>g.ref?.night===n)}
 function nightResult(l,n){const gs=nightGames(l,n),final=gs.find(g=>g.ref.stage==='final');return final?{winner:final.winner,runner:final.a===final.winner?final.b:final.a}:null}
 function leagueStandings(l,includeFinals=false){const ps=l.participants.map(pid=>({pid,points:0,nights:0,diff:0,bombs:0,combos:0,wins:0,losses:0,shots:0,hits:0,turns:0,cups:0,trickAttempts:0,trickHits:0,islandAttempts:0,islandHits:0,finishAttempts:0,finishHits:0}));for(let n=1;n<=15;n++){const result=nightResult(l,n);if(result){ps.find(x=>x.pid===result.winner).points+=5;ps.find(x=>x.pid===result.winner).nights++;ps.find(x=>x.pid===result.runner).points+=2}}for(const g of leagueGames(l)){if(g.forfait||(!includeFinals&&g.ref?.night===16))continue;for(let i=0;i<2;i++){const pid=i===0?g.a:g.b,x=ps.find(p=>p.pid===pid);if(!x)continue;const side=g.sides[i],opp=g.sides[1-i];x.diff+=side.remaining-opp.remaining;x.bombs+=Number(side.bombs)||0;x.combos+=Number(side.combos)||0;x.shots+=Number(side.shots)||0;x.hits+=Number(side.hits)||0;x.turns+=Number(side.turns)||0;x.cups+=10-(Number(opp.remaining)||0);
  for(const k of ['trickAttempts','trickHits','islandAttempts','islandHits','finishAttempts','finishHits'])x[k]+=Number(side[k])||0;if(g.winner===pid)x.wins++;else x.losses++}}return ps.sort((a,b)=>{if(l.finalSeeds?.length===4)return l.finalSeeds.indexOf(a.pid)-l.finalSeeds.indexOf(b.pid);return b.points-a.points||b.nights-a.nights||b.diff-a.diff||b.bombs-a.bombs})}
-function leagueDetail(l){const standings=leagueStandings(l);const next=plCurrentNight(l);const done=nightGames(l,Math.min(next,16));return `<div class="hero"><div class="eyebrow">Saison ${esc(l.title)}</div><h1>${l.closed?'Saison abgeschlossen 👑':`Night ${next<=15?next:'16 · Finalabend'}`}</h1><p>${esc(l.participants.map(name).join(' · '))}</p></div><div class="panel"><h3>Rangliste · reguläre Saison</h3>${standingsTable(standings)}</div>${!l.closed?`<div class="panel"><h3>${next<=15?`Night ${next} · Halbfinals & Finale`:'Night 16 · Finalabend'}</h3>${next<=15?regularNight(l,next):finalNight(l)}</div>`:`<div class="panel"><h3>👑 Champion: ${esc(name(champion(l)))}</h3>${finalNight(l)}</div>`}<div class="panel"><h3>Alle Spielabende</h3>${Array.from({length:16},(_,i)=>{const gs=nightGames(l,i+1);return gs.length?`<details><summary>${i===15?'Finalabend':`Night ${i+1}`} · ${gs.length} Spiele</summary>${gs.map(g=>`<div>${i===15?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}<p>${plResultLine(g)}</p></div>`).join('')}</details>`:''}).join('')||'<p class="muted">Noch keine Spiele erfasst.</p>'}</div>`}
+function leagueDetail(l){const standings=leagueStandings(l);const next=plCurrentNight(l);const done=nightGames(l,Math.min(next,16));return `<div class="hero"><div class="eyebrow">Saison ${esc(l.title)}</div><h1>${l.closed?'Saison abgeschlossen':`Night ${next<=15?next:'16 · Finalabend'}`}</h1><p>${esc(l.participants.map(name).join(' · '))}</p></div><div class="panel"><h3>Rangliste · reguläre Saison</h3>${standingsTable(standings)}</div>${!l.closed?`<div class="panel"><h3>${next<=15?`Night ${next} · Halbfinals & Finale`:'Night 16 · Finalabend'}</h3>${next<=15?regularNight(l,next):finalNight(l)}</div>`:`<div class="panel"><h3>Finalabend</h3>${finalNight(l)}</div>`}<div class="panel"><h3>Alle Spielabende</h3>${Array.from({length:16},(_,i)=>{const gs=nightGames(l,i+1);return gs.length?`<details><summary>${i===15?'Finalabend':`Night ${i+1}`} · ${gs.length} Spiele</summary>${gs.map(g=>`<div>${i===15?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}<p>${plResultLine(g)}</p></div>`).join('')}</details>`:''}).join('')||'<p class="muted">Noch keine Spiele erfasst.</p>'}</div>`}
 function plPlayerDetail(lid,pid){
  const l=db.leagues.find(x=>x.id===lid&&x.online);if(!l||!l.participants.includes(pid))return showAppAlert('Spieler nicht in dieser Saison.');
  ui.plDetail={lid,pid};
@@ -1569,20 +1569,51 @@ function regularNight(l,n){
  const a=plGame(l,n,'semi1'),b=plGame(l,n,'semi2'),fin=plGame(l,n,'final');
  return semi+`<div class="panel"><strong>Finale</strong><p>${a&&b?esc(name(a.winner))+' – '+esc(name(b.winner)):'Wartet auf beide Halbfinals'}</p>${fin?plResultLine(fin):a&&b?btn('Finale spielen',`startPlGame('${l.id}',${n},'final','${a.winner}','${b.winner}')`)+plForfaitButton(l,n,'final',a.winner,b.winner):'<span class="muted">Gesperrt</span>'}</div>`;
 }
+// Final placings are derived from the actual completed final series, never from
+// the regular-season standings. Keep the symbols together for the January icon update.
+const PL_FINAL_MEDALS=['🥇','🥈','🥉',''];
+function plFinalRankLabel(rank){
+ const medal=PL_FINAL_MEDALS[rank-1];
+ return (medal?`<span aria-hidden="true">${medal}</span> `:'')+'Platz '+rank;
+}
+function plFinalPairPlacements(l,stage){
+ const series=plFinalSeries(l,stage),winner=series.winner;
+ if(!winner)return null;
+ const decidingGame=series.games.find(g=>g.winner===winner&&(g.a===winner||g.b===winner));
+ if(!decidingGame)return null;
+ const loser=decidingGame.a===winner?decidingGame.b:decidingGame.a;
+ if(!loser||winner===loser||!l.participants.includes(winner)||!l.participants.includes(loser))return null;
+ // Be robust to historic seeds and reversed playing sides, but don't guess
+ // a placement if the saved games disagree on the participants.
+ if(!series.games.every(g=>(g.a===winner&&g.b===loser)||(g.a===loser&&g.b===winner)))return null;
+ return [winner,loser];
+}
+function plFinalPlacements(l){
+ const grand=plFinalPairPlacements(l,'final16'),small=plFinalPairPlacements(l,'third');
+ if(!grand||!small)return null;
+ const ranks=[...grand,...small];
+ return new Set(ranks).size===4?ranks:null;
+}
+function plFinalPlacementsMarkup(ranks){
+ if(!ranks)return '';
+ return `<div class="panel"><h3>Finalergebnis</h3><div class="table-wrap"><table class="table" style="width:100%"><thead><tr><th style="text-align:left">Platz</th><th style="text-align:left">Spieler</th></tr></thead><tbody>${ranks.map((pid,i)=>`<tr><td style="white-space:nowrap;text-align:left;font-weight:700">${plFinalRankLabel(i+1)}</td><td style="text-align:left;overflow-wrap:anywhere"><strong>${esc(name(pid))}</strong></td></tr>`).join('')}</tbody></table></div></div>`;
+}
 function finalNight(l){
  if(l.finalBestOf==null)return '<div class="notice">Das Datenbank-Update für den Finalabend muss zuerst installiert werden.</div>';
- const bo3=l.finalBestOf===3,next=plNextFinal(l);
+ const bo3=l.finalBestOf===3,next=plNextFinal(l),ranks=plFinalPlacements(l);
  const label=stage=>stage==='third'?'Kleines Finale':'Grosses Finale';
  const intro=bo3?`<div class="pl-final-intro"><strong>Best of 3 · 2 Siege zum Seriensieg</strong>${next?`<p>Als Nächstes: ${label(next.stage)} · Spiel ${next.gameNo}</p>`:''}</div>`:'';
- return intro+['third','final16'].map(stage=>{
+ return plFinalPlacementsMarkup(ranks)+intro+['third','final16'].map(stage=>{
   const series=plFinalSeries(l,stage),[a,b]=series.pair;
+  const placements=plFinalPairPlacements(l,stage),firstRank=stage==='final16'?1:3;
+  const result=ranks?'':placements?placements.map((pid,i)=>`<p class="pl-final-winner">${plFinalRankLabel(firstRank+i)}: ${esc(name(pid))}</p>`).join(''):series.winner?`<p class="pl-final-winner">Sieger: ${esc(name(series.winner))}</p>`:'';
   const games=Array.from({length:bo3?3:1},(_,i)=>{
    const gameNo=i+1,g=plGame(l,16,stage,gameNo),starter=gameNo===2?b:a;
    const playable=!l.closed&&(!bo3||(next?.stage===stage&&next.gameNo===gameNo));
    const status=g?plResultLine(g):series.winner?'<span class="muted">Entfällt</span>':playable?btn('Spielen',`startPlGame('${l.id}',16,'${stage}','${a}','${b}',${gameNo})`):'<span class="muted">🔒 Gesperrt</span>';
    return `<div class="pl-final-game">${bo3?`<div><strong>Spiel ${gameNo}</strong>${g||series.winner?'':`<span class="muted"> · Anwurf: ${esc(name(starter))}</span>`}</div>`:''}${status}</div>`;
   }).join('');
-  return `<div class="panel pl-final-series"><h3>${label(stage)}</h3>${bo3?`<div class="pl-final-score"><span>${esc(name(a))}</span><strong>${series.wins[0]} : ${series.wins[1]}</strong><span>${esc(name(b))}</span></div>`:`<p>${esc(name(a))} – ${esc(name(b))}</p>`}${series.winner?`<p class="pl-final-winner">${stage==='final16'?'👑 Champion':'🥉 Platz 3'}: ${esc(name(series.winner))}</p>`:''}${games}</div>`;
+  return `<div class="panel pl-final-series"><h3>${label(stage)}</h3>${bo3?`<div class="pl-final-score"><span>${esc(name(a))}</span><strong>${series.wins[0]} : ${series.wins[1]}</strong><span>${esc(name(b))}</span></div>`:`<p>${esc(name(a))} – ${esc(name(b))}</p>`}${result}${games}</div>`;
  }).join('');
 }
 function champion(l){return plFinalSeries(l,'final16').winner}
@@ -1731,7 +1762,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=58').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=61').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
