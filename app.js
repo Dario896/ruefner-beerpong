@@ -594,7 +594,7 @@ const ACHIEVEMENTS=[
  ['🪑','King of the Table','Drei Spiele hintereinander im King-of-the-Table-Modus gewinnen'],
  ['🔗','Kombinationskönig','Mindestens 2 echte Kombinationen in einem Spiel erzielen, auch in derselben Aufnahme. Trickshots zählen nicht.'],
  ['🦆','Gummiente','Verfehle 15 Würfe hintereinander.'],
- ['💀','Hinrichtung','Gewinne ein Spiel, während dein Gegner noch mindestens 8 Becher hat.'],
+ ['💀','Hinrichtung','Gewinne ein Spiel, während du selbst noch mindestens 8 Becher hast.'],
  ['🫠','Komplettversagen','Verliere 5 Spiele hintereinander.'],
  ['🪦','Grabstein','Verliere ein Spiel, ohne einen einzigen Becher zu treffen.'],
  ['🤡','Clown des Abends','Verliere 3 Spiele hintereinander mit jeweils unter 20 % Trefferquote.'],
@@ -733,7 +733,7 @@ function achievementRowsFor(pid){
   // Die Spiellogik zählt nur zwei Treffer auf unterschiedliche Becher als Kombination.
   add(31,Number(s.combos)>=2);
   add(32,s.achievementMissStreak15===true);
-  add(33,win&&Number(o.remaining)>=8);
+  add(33,win&&Number(s.remaining)>=8);
   add(35,!win&&hits===0&&shots>0);
   add(37,!win&&Number(s.achievementMissedMatchballs)>=10);
   add(38,shots-hits>=50);
@@ -1713,7 +1713,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=56').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=57').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
