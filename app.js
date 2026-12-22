@@ -603,7 +603,8 @@ const ACHIEVEMENTS=[
  ['🔱','Island-König','Beende ein Match mit einem angesagten Islander, der die letzten zwei gegnerischen Becher entfernt.'],
  ['🥚','Eier aus Stahl','Triff einen angesagten Islander mit nur einem eigenen Becher im Freundschaftsspiel oder King of the Table.'],
  ['🥈','Eier aus Platin','Triff einen angesagten Islander mit nur einem eigenen Becher in der Premier League (ausser im grossen Saisonfinale).'],
- ['💎','Eier aus Titan','Triff einen angesagten Islander mit nur einem eigenen Becher im grossen Premier-League-Saisonfinale.']
+ ['💎','Eier aus Titan','Triff einen angesagten Islander mit nur einem eigenen Becher im grossen Premier-League-Saisonfinale.'],
+ ['🚜','Dampfwalze','Gewinne 3 Spiele hintereinander mit einem AVG von jeweils über 1.00.']
 ];
 // Sammelkatalog: Becher-IDs der originalen 4-3-2-1-Aufstellung.
 // Die Reihenfolge ist fest; nur ausdrücklich aufgeführte Varianten zählen.
@@ -696,6 +697,22 @@ function formationDetailMarkup(){
  <p>Nur die dargestellten Becher müssen vor dem Zusammenstellen übrig bleiben.</p>
  <div class="app-dialog-buttons">${btn('Schliessen','closeAppDialog()','secondary')}</div></div></div>`;
 }
+// Dampfwalze uses the same AVG as the saved match statistics: removed opponent cups / own turns.
+function dampfwalzeEarned(pid,records){
+ let streak=0;
+ for(const g of records){
+  const isA=g.player_a===pid,s=isA?g.side_a:g.side_b,o=isA?g.side_b:g.side_a;
+  // Forfaits and training do not count as played statistical matches.
+  if(g.kind==='training'||g.forfait||s?.forfait||o?.forfait)continue;
+  // Legacy games without enough detail cannot establish a qualifying AVG.
+  const turns=s?.turns,remaining=Number(o?.remaining);
+  const valid=Number.isFinite(turns)&&turns>0&&o?.remaining!=null&&Number.isFinite(remaining)&&remaining>=0&&remaining<=10;
+  const avg=valid?(10-remaining)/turns:0;
+  streak=g.winner===pid&&avg>1?streak+1:0;
+  if(streak>=3)return true;
+ }
+ return false;
+}
 function achievementRowsFor(pid){
  const p=db.players.find(p=>p.onlineId===pid),records=allOnlineStatResults()
   .filter(g=>g.player_a===pid||g.player_b===pid)
@@ -759,6 +776,7 @@ function achievementRowsFor(pid){
  const training=p&&db.trainingAchievements?.[p.id];
  if(training?.played||p?.trainingPlayedCloud===true)got.add(24);
  if(training?.unbeatable||p&&Number(db.record?.[p.id])===5||p?.bestComCloud===5)got.add(27);
+ if(dampfwalzeEarned(pid,records))got.add(43);
  return [...got].sort((a,b)=>a-b);
 }
 function achievementMarkup(pid){
@@ -1713,7 +1731,7 @@ setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=57').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=58').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
