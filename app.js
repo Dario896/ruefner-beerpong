@@ -728,19 +728,27 @@ const COLLECTION_FORMATIONS=[
 const formationMask=cups=>cups.reduce((mask,c)=>mask|(1<<c),0);
 const COLLECTION_BY_MASK=new Map(COLLECTION_FORMATIONS.flatMap(f=>f.variants.map(v=>[formationMask(v),f.id])));
 const COLLECTION_IDS=new Set(COLLECTION_FORMATIONS.map(f=>f.id));
-function recordVisibleFormations(){
- // Nur das tatsächliche Spielfeld des aktiven Matches: keine Trainings-
- // oder Zuschaueransicht und keine rechnerischen Zwischenstufen einer Bombe.
+function recordProjectedFormation(target){
+ // Nur aktive, wertbare Spiele und die Originalaufstellung.
  if(view!=='game'||!match||!['friendly','league','king'].includes(match.kind)||cloudSaving||match.kingOnlineSaved||match.plOnlineSaved)return;
- for(let target=0;target<2;target++){
-  const board=match.sides[target];
-  if(board.reracked||!board.cups.length)continue;
-  const id=COLLECTION_BY_MASK.get(formationMask(board.cups));
-  if(!id)continue;
-  const attacker=match.sides[1-target];
-  const reached=attacker.achievementFormations||(attacker.achievementFormations=[]);
-  if(!reached.includes(id))reached.push(id);
- }
+ const board=match.sides[target];
+ if(board.reracked||!board.cups.length)return;
+ // Bei einer Bombe können einzelne Becher zur Auswahl bereits fehlen.
+ // Diese künstlichen Zwischenzustände zählen nicht; erst das Endergebnis.
+ if(match.pending?.side===target)return;
+ // Ein getroffener Becher bleibt bis zur Auflösung anklickbar (Bombe,
+ // Kombination, Island), zählt aber für die Sammlung bereits als entfernt.
+ const hitCups=new Set(match.round.filter(q=>q.side===target&&q.cup!==undefined).map(q=>q.cup));
+ const remaining=board.cups.filter(c=>!hitCups.has(c));
+ const id=COLLECTION_BY_MASK.get(formationMask(remaining));
+ if(!id)return;
+ const attacker=match.sides[1-target];
+ const reached=attacker.achievementFormations||(attacker.achievementFormations=[]);
+ if(!reached.includes(id))reached.push(id);
+}
+function recordVisibleFormations(){
+ if(!match)return;
+ for(let target=0;target<2;target++)recordProjectedFormation(target);
 }
 function collectedFormations(pid){
  const earned=new Set();
@@ -1010,7 +1018,13 @@ function islandSelectionDone(){
 function chooseIslandBonus(side,c){
  const p=match?.islandChoice;
  if(!p||p.side!==side||!p.allowed.includes(c))return;
- snapshot();removeCups(side,[c]);islandSelectionDone();
+ snapshot();removeIslandCup(side,c);islandSelectionDone();
+}
+// An actual extra/penalty cup can briefly expose an Island formation even
+// if another queued choice is resolved without rendering in between.
+function removeIslandCup(side,c){
+ removeCups(side,[c]);
+ recordProjectedFormation(side);
 }
 // Island choices are deliberately deferred until BOTH throws have been recorded.
 // This keeps the second throw available and preserves bombs/combinations.
@@ -1026,7 +1040,7 @@ function processIslandChoices(){
   // meaningful choice. Remove it automatically, including on throw two.
   // Keep processing queued penalties before showing the winner.
   if(q.kind==='hit'&&allowed.length===1){
-   removeCups(q.side,[allowed[0]]);
+   removeIslandCup(q.side,allowed[0]);
    continue;
   }
   // When the opponent's last cups are already covered by this round's
@@ -1036,7 +1050,7 @@ function processIslandChoices(){
   const opponent=1-match.turn;
   const opponentWillBeEmpty=match.sides[opponent].cups.every(c=>hitCups.has(c));
   if(q.kind==='miss'&&opponentWillBeEmpty){
-   removeCups(q.side,[allowed[0]]);
+   removeIslandCup(q.side,allowed[0]);
    continue;
   }
   match.islandChoice={kind:q.kind,side:q.side,allowed};
@@ -1170,9 +1184,12 @@ function isDeferredIslandFinishChance(){
 }
 function recordHit(side,c){
  const own=match.sides[match.turn];own.achievementConsecutiveMisses=0;own.achievementTurnHits=(own.achievementTurnHits||0)+1;const lastCup=match.sides[side].cups.length===1;const secondFinish=isSecondThrowFinishChance();const firstRegular=match.round.length===0&&!match.bonusPhase&&!match.comboActive&&!match.comboBonusThrows;own.shots++;own.hits++;if((secondFinish||ui.islandActive&&match.sides[side].cups.length===2)&&!lastCup)own.finishAttempts++;if(ui.islandActive){own.islandAttempts++;own.islandHits++;if(match.kind!=='training'&&own.cups.length===1)own.achievementEggsOfSteel=true;}if(lastCup){own.finishAttempts++;own.finishHits++;own.normalFinishes++;if(firstRegular)match.halfTurnWinner=match.turn;}if(match.bonusPhase){own.trickAttempts++;own.trickHits++;}
- if(match.bonusPhase){if(isDeferredIslandFinishChance()){own.finishAttempts++;own.finishHits++;own.islandFinishes++;}removeCups(side,[c]);finishTrick();return}
+ if(match.bonusPhase){if(isDeferredIslandFinishChance()){own.finishAttempts++;own.finishHits++;own.islandFinishes++;}removeCups(side,[c]);recordProjectedFormation(side);finishTrick();return}
  const island=!!ui.islandActive;ui.islandActive=false;
  if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({side,cup:c,island});
+ // Jeden echten Treffer vor jeder weiteren Auflösung auswerten. So zählt
+ // z. B. ein UFO auch dann, wenn der nächste Wurf oder ein Island-Bonus es zerstört.
+ recordProjectedFormation(side);
  // With only two cups left, a successful Island on the first throw
  // necessarily removes both cups: the hit cup and one Island bonus cup.
  if(island&&match.round.length===1&&match.sides[side].cups.length===2){
@@ -1861,7 +1878,7 @@ setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
 setInterval(()=>{if(view==='king'&&!kot&&!kingBusy&&onlineUserId)loadKingOpen();else kingCheckControl();},15000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=62').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=63').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
