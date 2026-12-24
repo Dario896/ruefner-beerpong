@@ -18,7 +18,9 @@ const formationPatterns={
 };
 const variantNames={6:['Grosse Pyramide'],5:['Full House 1','Full House 2','Full House 3'],4:['Vagina'],3:['Kleine Pyramide'],2:['Paar 1','Paar 2','Paar 3']};
 let db=load(),view='home',match=null,ui={},pendingStart=null,completedMatchSummary=null;
-let kot=null; // Turnierzustand lokal; abgeschlossene Einzelmatches und Kings online.
+let kot=null; // Der verbindliche Turnierstand liegt in Supabase.
+let kingOpenRows=[],kingOpenLoaded=false,kingOpenLoading=false,kingOpenError='',kingBusy=false,kingClockOffset=0,kingChecking=false;
+let kingControlToken=null;
 let kotWinnersOnline=[],kotWinnersLoading=false,kotWinnersLoaded=false,kotWinnersError='',kotWinnersRequest=null;
 // Nur Darstellung: echte Supabase-Rolle bleibt unverändert.
 let playerPreview=false;
@@ -68,7 +70,11 @@ function go(v){
  if((v==='king'||v==='kingArchive')&&!onlineUserId)return showAppAlert('Bitte zuerst unter 🔐 Online anmelden.');
  if(v==='friendArchive'){archiveExpanded=false;loadFriendArchive();}
  if(v==='kingArchive'){kingArchiveExpanded=false;kingArchiveOpen.clear();loadKingArchive();}
- if(v==='home')refreshLive();
+ if(v==='home'){
+  if(kot&&!match&&!archiveReturn){kot=null;kingControlToken=null;if(completedMatchSummary?.kind==='king')completedMatchSummary=null;}
+  refreshLive();
+ }
+ if(v==='king'&&!kot){kingOpenLoaded=false;loadKingOpen();}
  if(view===v&&v!=='profiles'){render();return;}
  window.history.pushState({ruefnerView:v,profileId:selectedProfileId},'','#'+v);
  view=v;ui={};profileZoom=false;render();
@@ -115,6 +121,8 @@ window.addEventListener('popstate',()=>{
  if(view==='playerStats'&&target?.playerStatsId)ui.playerStats=target.playerStatsId;
  if(!['home','profiles','profileDetail','training','friendship','league','stats','playerStats','plPlayerDetail','rules','game','history','firstThrow','matchSummary','king','friendArchive','kingArchive'].includes(view))view='home';
  if(view==='game'&&!match)view='home';
+ if(view==='home'&&kot&&!match){kot=null;kingControlToken=null;if(completedMatchSummary?.kind==='king')completedMatchSummary=null;}
+ if(view==='king'&&!kot){kingOpenLoaded=false;loadKingOpen();}
  if(view==='matchSummary'&&!completedMatchSummary){view='home';window.history.replaceState({ruefnerView:'home'},'','#home');}
  if(view==='league'&&target?.archiveLeagueId){showArchived(target.archiveLeagueId,false);return;}
  ui={};
@@ -224,7 +232,7 @@ function kingPage(){
  if(!onlineUserId)return '<div class="panel">Bitte zuerst online anmelden.</div>';
  if(!onlineDirectoryLoaded&&!onlineDirectoryLoading&&!onlineDirectoryError)setTimeout(loadOnlinePlayers,0);
  if(!kot){
-  const ps=db.players.filter(p=>p.onlineId&&!p.isDeleted).filter((p,i,arr)=>arr.findIndex(q=>q.onlineId===p.onlineId)===i);
+  const ps=kingAvailablePlayers();
   const max=ps.length;
   if(!ui.kingCount)ui.kingCount=Math.min(3,max);
   const count=Math.min(ui.kingCount,max);
@@ -235,15 +243,15 @@ function kingPage(){
    const pid=selected[i]&&ps.some(p=>p.id===selected[i])?selected[i]:ps[i]?.id;
    return `<div class="field"><label style="color:${color};font-weight:800">Spieler ${i+1}${i>1?' · Warteschlange':''}</label><select class="kot-player-select" data-slot="${i}" onchange="kingSelectionChanged()">${opts(pid)}</select></div>`;
   }).join('');
-  return `<div class="section"><h2>👑 King of the Table</h2><p class="muted">Wer gewinnt, bleibt am Tisch. Wer verliert, macht Platz für den nächsten Herausforderer. Wer drei Spiele in Folge gewinnt, wird zum King of the Table gekrönt und erhält die entsprechende Auszeichnung.</p></div><div class="panel"><h3>Teilnehmer wählen</h3>${onlineDirectoryLoading?'<p class="muted">Online-Spieler werden geladen …</p>':onlineDirectoryError?`<p class="notice">${esc(onlineDirectoryError)}</p>${btn('Erneut versuchen','reloadOnlinePlayers()','secondary')}`:''}${pickers}<div class="row" style="margin:12px 0">${count<max?btn('＋ Spieler hinzufügen','kingAddPlayer()','secondary'):''}${count>3?btn('− Letzten Spieler entfernen','kingRemovePlayer()','secondary'):''}</div>${btn('Turnier starten','kingCreate()')}</div>${kingHistoryButton()}`;
+  return `<div class="section"><h2>👑 King of the Table</h2><p class="muted">Wer gewinnt, bleibt am Tisch. Wer verliert, macht Platz für den nächsten Herausforderer. Wer drei Spiele in Folge gewinnt, wird zum King of the Table gekrönt und erhält die entsprechende Auszeichnung.</p></div>${kingOpenMarkup()}<div class="panel"><h3>Teilnehmer wählen</h3>${onlineDirectoryLoading?'<p class="muted">Online-Spieler werden geladen …</p>':onlineDirectoryError?`<p class="notice">${esc(onlineDirectoryError)}</p>${btn('Erneut versuchen','reloadOnlinePlayers()','secondary')}`:''}${pickers}<div class="row" style="margin:12px 0">${count<max?btn('＋ Spieler hinzufügen','kingAddPlayer()','secondary'):''}${count>3?btn('− Letzten Spieler entfernen','kingRemovePlayer()','secondary'):''}</div>${btn(kingBusy?'Bitte warten …':'Neues Turnier starten','kingCreate()')}</div>${kingHistoryButton()}`;
  }
- const active=kot.current?`<p>Aktuell: <strong>${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p>${btn('Match starten','kingStart()')}`:'';
- return `<div class="section"><h2>👑 King of the Table</h2><p class="muted">Drei Siege in Folge gewinnen.</p></div><div class="panel">${kot.winner?`<h2>👑 ${esc(name(kot.winner))} ist King of the Table!</h2>`:active}<p>Aktuelle Siegesserie: ${kot.streak} · Gespielte Matches: ${kot.matches}</p><h3>Warteschlange</h3><p>${kot.queue.map(x=>esc(name(x))).join(' → ')||'–'}</p>${!kot.winner&&kot.current&&kot.queue.length?btn('⏭ Nächsten Spieler überspringen','kingSkip()','secondary'):''}${kot.winner?btn('Neuen Durchgang','kingReset()'):btn('Durchgang abbrechen','kingAbort()','danger')}</div>${kingHistoryButton()}`;
+ const active=kot.current?`<p>Aktuell: <strong>${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p>${btn(kingBusy?'Bitte warten …':'Match starten','kingStart()')}`:'';
+ return `<div class="section"><h2>👑 King of the Table</h2><p class="muted">Drei Siege in Folge gewinnen.</p></div><div class="panel">${kot.winner?`<h2>👑 ${esc(name(kot.winner))} ist King of the Table!</h2>`:active}<p>Aktuelle Siegesserie: ${kot.streak} · Gespielte Matches: ${kot.matches}</p><h3>Warteschlange</h3><p>${kot.queue.map(x=>esc(name(x))).join(' → ')||'–'}</p>${!kot.winner&&kot.current&&kot.queue.length?btn('⏭ Nächsten Spieler überspringen','kingSkip()','secondary'):''}${kot.winner?btn('Neuen Durchgang','kingReset()'):kingBetweenControls()}</div>${kingManagementMarkup()}${kingHistoryButton()}`;
 }
 function kingSelectionChanged(){ui.kingSelected=[...document.querySelectorAll('.kot-player-select')].map(x=>x.value);}
 function kingAddPlayer(){
  kingSelectionChanged();
- const available=db.players.filter(p=>p.onlineId&&!p.isDeleted).filter((p,i,arr)=>arr.findIndex(q=>q.onlineId===p.onlineId)===i);
+ const available=kingAvailablePlayers();
  if((ui.kingCount||3)>=available.length)return;
  ui.kingCount=(ui.kingCount||3)+1;
  const unused=available.find(p=>!ui.kingSelected.includes(p.id));
@@ -251,25 +259,117 @@ function kingAddPlayer(){
  render();
 }
 function kingRemovePlayer(){kingSelectionChanged();if((ui.kingCount||3)<=3)return;ui.kingCount--;ui.kingSelected.pop();render();}
-function kingCreate(){
- if(!onlineUserId||kot||match||pendingStart)return;
+function kingAvailablePlayers(){return db.players.filter(p=>p.onlineId&&!p.isDeleted&&!p.isBlocked).filter((p,i,arr)=>arr.findIndex(q=>q.onlineId===p.onlineId)===i);}
+function kingName(uid){return name(plLocalId(uid));}
+function kingActiveRows(){return kingOpenRows.filter(r=>r.lineup.includes(onlineUserId)&&Date.parse(r.expires_at)>Date.now()+kingClockOffset);}
+async function kingRpc(action,args={}){
+ const {client}=await cloudUser();
+ const {data,error}=await client.rpc('ruefner_kot_session_action',{p_action:action,...args});
+ if(error)throw Error(error.message||'Turnier konnte nicht aktualisiert werden.');
+ return data;
+}
+function kingApply(row,token=kingControlToken){
+ if(!row?.tournament_id)throw Error('Kein gültiger Turnierstand empfangen.');
+ kingControlToken=token;
+ const lineup=row.lineup.map(plLocalId);
+ kot={tournamentId:row.tournament_id,version:row.version,current:row.status==='finished'?null:lineup.slice(0,2),queue:row.status==='finished'?[]:lineup.slice(2),lineup,participants:row.participants.map(plLocalId),results:row.results||[],champion:row.champion?plLocalId(row.champion):null,streak:row.streak,matches:row.round_count,winner:row.status==='finished'?plLocalId(row.champion):null,winIds:row.win_ids||[],expiresAt:row.expires_at,status:row.status};
+}
+function kingArgs(extra={}){return {p_tournament_id:kot.tournamentId,p_token:kingControlToken,p_version:kot.version,...extra};}
+async function loadKingOpen(){
+ if(!onlineUserId||kingOpenLoading)return;
+ kingOpenLoading=true;kingOpenError='';
+ if(view==='king'&&!kot)render();
+ try{kingOpenRows=await kingRpc('list')||[];kingClockOffset=kingOpenRows[0]?.server_now?Date.parse(kingOpenRows[0].server_now)-Date.now():0;kingOpenLoaded=true;}
+ catch(e){kingOpenRows=[];kingOpenLoaded=false;kingOpenError=e.message;}
+ finally{kingOpenLoading=false;if(view==='king'&&!kot)render();}
+}
+function kingOpenMarkup(){
+ const rows=kingActiveRows();
+ if(kingOpenError)return `<div class="panel"><p class="notice">${esc(kingOpenError)}</p>${btn('Erneut versuchen','loadKingOpen()','secondary')}</div>`;
+ if(kingOpenLoading&&!kingOpenLoaded)return '<p class="muted">Turniere werden geladen …</p>';
+ return rows.map(row=>`<div class="panel"><h3>👑 Laufendes Turnier</h3><p>${row.lineup.map(x=>esc(kingName(x))).join(' · ')}</p><p class="muted">${row.round_count} ${row.round_count===1?'Spiel':'Spiele'} · Fortsetzbar bis ${esc(new Date(row.expires_at).toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'}))} Uhr</p>${btn('▶ Turnier fortsetzen', "kingResume('"+row.tournament_id+"')")}</div>`).join('');
+}
+async function kingCreate(){
+ if(!onlineUserId||kot||match||pendingStart||kingBusy)return;
  const ids=[...document.querySelectorAll('.kot-player-select')].map(x=>x.value);
  if(ids.length<3)return showAppAlert('Mindestens drei registrierte Spieler auswählen.');
  if(new Set(ids).size!==ids.length)return showAppAlert('Jeder Spieler darf nur einmal ausgewählt werden. Bitte unterschiedliche Spieler wählen.');
- kot={tournamentId:crypto.randomUUID(),current:[ids[0],ids[1]],queue:ids.slice(2),champion:null,streak:0,matches:0,winner:null,winIds:[]};kingStart();
+ const players=ids.map(cloudId);
+ if(players.some(x=>!x))return showAppAlert('Bitte die Online-Spielerliste aktualisieren.');
+ kingBusy=true;render();
+ const token=crypto.randomUUID(),tournamentId=crypto.randomUUID();
+ try{const row=await kingRpc('create',{p_tournament_id:tournamentId,p_token:token,p_players:players});if(view!=='king')return;kingApply(row,token);}
+ catch(e){showAppAlert(e.message);return;}
+ finally{kingBusy=false;if(view==='king')render();}
+ if(view==='king'&&kot)await kingStart();
 }
-function kingSkip(){
- if(!kot||kot.winner||match||pendingStart||kot.queue.length<2)return;
- const skipped=kot.current[1];
- kot.current[1]=kot.queue.shift();
- kot.queue.push(skipped);
- render();
+async function kingResume(tournamentId){
+ if(!onlineUserId||kot||match||kingBusy)return;
+ const row=kingActiveRows().find(r=>r.tournament_id===tournamentId);if(!row)return loadKingOpen();
+ if(!onlineDirectoryLoaded){await loadOnlinePlayers();if(!onlineDirectoryLoaded)return showAppAlert('Die Spieler konnten nicht geladen werden. Bitte erneut versuchen.');}
+ const token=crypto.randomUUID();
+ kingBusy=true;render();
+ try{const next=await kingRpc('claim',{p_tournament_id:tournamentId,p_token:token,p_version:row.version});if(view==='king'){kingApply(next,token);ui.kingManage=false;}}
+ catch(e){showAppAlert(e.message);loadKingOpen();}
+ finally{kingBusy=false;if(view==='king')render();}
 }
-function kingStart(){
- if(!onlineUserId||!kot||kot.winner||!kot.current||match||pendingStart||cloudSaving)return;
+function kingBetweenControls(){return `<div class="row" style="margin:12px 0;flex-wrap:wrap">${btn('👥 Spieler verwalten','kingToggleManagement()','secondary')}${btn('⏸ Turnier pausieren','kingPause()','secondary')}${btn('Durchgang abbrechen','kingAbort()','danger')}</div>`;}
+function kingToggleManagement(){if(!kot||kot.winner||match||kingBusy)return;ui.kingManage=!ui.kingManage;render();}
+function kingManagementMarkup(){
+ if(!kot||kot.winner||!ui.kingManage||match)return '';
+ const available=kingAvailablePlayers().filter(p=>!kot.lineup.includes(p.id));
+ const ranks=kot.participants.map(pid=>{const uid=plOnlineId(pid);return {pid,active:kot.lineup.includes(pid),wins:kot.results.filter(r=>r.winner===uid).length,losses:kot.results.filter(r=>[r.player_a,r.player_b].includes(uid)&&r.winner!==uid).length};}).sort((a,b)=>b.wins-a.wins||a.losses-b.losses);
+ return `<div class="panel"><h3>Spieler verwalten</h3><p class="muted">Mindestens 3 aktive Spieler. Bisherige Ergebnisse bleiben erhalten.</p>${kot.lineup.map((pid,i)=>`<div class="row between" style="margin:8px 0"><span>${avatar(pid)} ${esc(name(pid))} <small class="muted">${i<2?'Am Tisch':'Warteschlange'}</small></span>${kot.lineup.length>3?btn('Entfernen','kingRemoveActive('+i+')','secondary'):''}</div>`).join('')}${available.length?`<div class="field"><label>Spieler hinzufügen</label><select id="king-new-player">${available.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>${btn('＋ Hinzufügen','kingAddActive()','secondary')}`:''}<h3 style="margin-top:18px">Turnierstatistik</h3><div class="table-wrap"><table class="table"><thead><tr><th>Spieler</th><th>Siege</th><th>Niederlagen</th></tr></thead><tbody>${ranks.map(r=>`<tr><td>${esc(name(r.pid))}${r.active?'':' <small class="muted">Ausgeschieden</small>'}</td><td>${r.wins}</td><td>${r.losses}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+async function kingChange(action,extra={}){
+ if(!kot||kot.winner||match||pendingStart||kingBusy)return false;
+ const previous=kot,token=kingControlToken;
+ kingBusy=true;render();
+ try{
+  const row=await kingRpc(action,kingArgs(extra));
+  if(kot!==previous||kingControlToken!==token)return false;
+  kingApply(row);
+  if(row.status!=='active'||action==='remove'&&extra.p_player===onlineUserId){kingPause();return false;}
+  return true;
+ }catch(e){if(kot===previous)showAppAlert(e.message+'\nBei einem Gerätewechsel: bitte das Turnier neu öffnen und fortsetzen.');return false;}
+ finally{kingBusy=false;render();}
+}
+function kingSkip(){if(kot?.queue.length)kingChange('skip');}
+function kingAddActive(){
+ const pid=document.getElementById('king-new-player')?.value,uid=cloudId(pid);
+ if(uid)kingChange('add',{p_player:uid});
+}
+function kingRemoveActive(i){
+ if(!kot||kot.lineup.length<=3||kingBusy||match)return;
+ const pid=kot.lineup[i],uid=plOnlineId(pid);if(!uid)return;
+ const current=kot.lineup[0]===pid&&kot.champion===pid;
+ showAppConfirm(name(pid)+' aus dem Turnier entfernen? Bisherige Siege und Niederlagen bleiben gespeichert.'+(current?' Die laufende Siegesserie endet.':'')+(uid===onlineUserId?' Danach können nur die übrigen Teilnehmer fortsetzen.':''),()=>kingChange('remove',{p_player:uid}),{acceptText:'Entfernen',cancelText:'Abbrechen',cancelFirst:true});
+}
+async function kingStart(){
+ if(!onlineUserId||!kot||kot.winner||!kot.current||match||pendingStart||cloudSaving||kingBusy)return;
+ // Server prüft die Geräteübernahme, bevor ein weiteres Match begonnen wird.
+ const originalView=view;
+ if(!await kingChange('start')||!kot||view!==originalView)return;
  const [a,b]=kot.current;
- // First match: player 1 starts. Later matches: the incoming challenger (side 2) starts.
+ completedMatchSummary=null;ui={};
  beginMatch(a,b,'king',null,0,kot.matches===0?0:1);
+}
+async function kingCheckControl(){
+ if(kingChecking||kingBusy||cloudSaving||!kot||match?.kind!=='king'||match.finished||view!=='game')return;
+ const currentMatch=match,currentKot=kot,token=kingControlToken;
+ kingChecking=true;
+ try{await kingRpc('check',kingArgs());}
+ catch(e){
+  if(match!==currentMatch||kot!==currentKot||kingControlToken!==token||match.finished||cloudSaving)return;
+  if(/anderes Handy|2 Stunden sind abgelaufen|Turnierstand hat sich geändert|Turnier nicht gefunden/.test(e.message)){
+   match=null;liveStatsOpen=false;kot=null;kingControlToken=null;completedMatchSummary=null;
+   go('home');showAppAlert(e.message+' Das nicht gespeicherte Einzelspiel wurde verworfen.');
+  }
+ }finally{kingChecking=false;}
+}
+function kingPause(){
+ if(match)return;
+ kot=null;kingControlToken=null;completedMatchSummary=null;go('home');
 }
 async function loadKotWinners(force=false){
  if(!onlineUserId)return;
@@ -287,29 +387,11 @@ async function loadKotWinners(force=false){
  finally{kotWinnersLoading=false;kotWinnersRequest=null;if(['kingArchive','stats','playerStats'].includes(view))render();}})();
  return kotWinnersRequest;
 }
-async function kotRecordWin(g){
- if(!kot||!kot.current||!kot.current.includes(g.winner))throw Error('King-Turnierstatus fehlt.');
- const loser=kot.current.find(x=>x!==g.winner);
- const streak=kot.champion===g.winner?kot.streak+1:1;
- const winIds=streak===1?[g.id]:[...(kot.winIds||[]),g.id].slice(-3);
- if(streak>=3){
-  // Erst nach erfolgreicher serverseitiger Prüfung den Turnierstand übernehmen.
-  const {client}=await cloudUser();
-  const {error}=await client.rpc('ruefner_kot_finish',{p_winner:cloudId(g.winner),p_match_ids:winIds,p_tournament_id:kot.tournamentId});
-  if(error){
-   // Bei Verbindungsabbruch kann die RPC trotzdem erfolgreich gewesen sein.
-   const {data, error:readError}=await client.from('ruefner_kot_winners').select('winner,match_ids').eq('tournament_id',kot.tournamentId).maybeSingle();
-   if(readError||data?.winner!==cloudId(g.winner)||JSON.stringify(data.match_ids)!==JSON.stringify(winIds))throw Error('King-Sieger konnte nicht online archiviert werden: '+error.message);
-  }
-  kot.winner=g.winner;kot.current=null;kotWinnersLoaded=false;if(kotWinnersRequest)await kotWinnersRequest;await loadKotWinners(true);
- }else{kot.queue.push(loser);kot.current=[g.winner,kot.queue.shift()];}
- kot.streak=streak;kot.champion=g.winner;kot.matches++;kot.winIds=winIds;
-}
 function kingAbort(){
- if(!kot)return;
- showAppConfirm('Durchgang abbrechen? Bereits abgeschlossene Einzelspiele bleiben in der Statistik und im Spielverlauf. Es gibt keinen Turniersieger.',()=>{kot=null;go('home')});
+ if(!kot||kot.winner||kingBusy||match)return;
+ showAppConfirm('Durchgang endgültig abbrechen? Bereits gespeicherte Spiele bleiben in der Statistik. Das Turnier kann danach nicht mehr fortgesetzt werden.',()=>kingChange('abort'),{acceptText:'Endgültig abbrechen',cancelText:'Weiterspielen',cancelFirst:true});
 }
-function kingReset(){kot=null;render();}
+function kingReset(){kot=null;kingControlToken=null;completedMatchSummary=null;kingOpenLoaded=false;loadKingOpen();render();}
 function training(){return `<div class="section"><h2>🤖 Training</h2><p class="muted">Privat. Nur dein höchster besiegter Rüfner 3000 wird gespeichert.</p></div><div class="panel"><div class="field"><label>Schwierigkeit</label><select id="difficulty"><option value="0">Anfänger</option><option value="1">Amateur</option><option value="2">Fortgeschritten</option><option value="3">Profi</option><option value="4">Legende</option><option value="5">Unbesiegbar</option></select></div><div class="field"><label>Becher zusammenstellen</label><select id="trainingRerack"><option value="no">Ohne Zusammenstellen</option><option value="yes">Mit Zusammenstellen</option></select></div>${btn('Training starten','startTraining()')}</div>`}
 
 // Online-Spielerverzeichnis (V2.2): Nur für angemeldete Benutzer.
@@ -341,12 +423,13 @@ async function loadOnlinePlayers(){
    if(existing){
     if(existing.onlineId!==p.id){existing.onlineId=p.id;changed=true;}
      if(existing.isDeleted!==!!p.is_deleted){existing.isDeleted=!!p.is_deleted;changed=true;}
+     if(existing.isBlocked!==!!p.is_blocked){existing.isBlocked=!!p.is_blocked;changed=true;}
      if(existing.name!==p.username){existing.name=p.username;changed=true;}
      if(existing.status!==(p.status||'')){existing.status=p.status||'';changed=true;}
      existing.trainingPlayedCloud=p.training_played===true;existing.bestComCloud=p.best_com_level;
     if(existing.onlineId){const shared=cfg.url+'/storage/v1/object/public/player-avatars/'+existing.onlineId+'/avatar.jpg';if(!existing.photo||!existing.photo.startsWith(shared)){existing.photo=shared;changed=true;}}
    }else{
-    db.players.push({id:'online-'+p.id,onlineId:p.id,name:p.username,status:p.status||'',trainingPlayedCloud:p.training_played===true,bestComCloud:p.best_com_level,photo:cfg.url+'/storage/v1/object/public/player-avatars/'+p.id+'/avatar.jpg',isDeleted:!!p.is_deleted});
+    db.players.push({id:'online-'+p.id,onlineId:p.id,name:p.username,status:p.status||'',trainingPlayedCloud:p.training_played===true,bestComCloud:p.best_com_level,photo:cfg.url+'/storage/v1/object/public/player-avatars/'+p.id+'/avatar.jpg',isDeleted:!!p.is_deleted,isBlocked:!!p.is_blocked});
     changed=true;
    }
    // Online-Rekord übernehmen, ohne einen höheren lokalen Rekord zu verlieren.
@@ -829,24 +912,19 @@ async function saveFriendlyOnline(g){
  const a=cloudId(g.a),b=cloudId(g.b),winner=cloudId(g.winner);
  if(!a||!b||!winner)throw Error('Beide Spieler müssen registrierte Online-Profile sein. Bitte Spielerauswahl aktualisieren.');
  const {client,user}=await cloudUser();
- if(g.kind==='king'&&(!kot?.tournamentId||!kot.current||kot.current[0]!==g.a||kot.current[1]!==g.b))throw Error('King-Turnierstatus fehlt oder Teilnehmer stimmen nicht überein.');
- // Freundschaftsspiele duerfen auch von angemeldeten Drittpersonen erfasst werden.
- const payload={
-  client_match_id:g.id,player_a:a,player_b:b,winner,recorded_by:user.id,
-  played_at:g.date,side_a:g.sides[0],side_b:g.sides[1]
- };
- const {error}=g.kind==='king' ? await client.rpc('ruefner_kot_save_match',{p_client_match_id:g.id,p_player_a:a,p_player_b:b,p_winner:winner,p_played_at:g.date,p_side_a:g.sides[0],p_side_b:g.sides[1],p_tournament_id:kot?.tournamentId,p_round_number:(kot?.matches||0)+1}) : await client.from('ruefner_match_results').insert(payload);
- if(error&&g.kind==='king'){
-  const {data:round,error:roundError}=await client.from('ruefner_kot_matches').select('client_match_id,player_a,player_b,winner').eq('tournament_id',kot.tournamentId).eq('round_number',kot.matches+1).maybeSingle();
-  if(roundError||round?.client_match_id!==g.id||round.player_a!==a||round.player_b!==b||round.winner!==winner)throw error;
- }
- if(error&&g.kind!=='king'&&error.code!=='23505')throw error;
- // A duplicate ID is not proof that this exact result was stored: verify it.
- if(error&&(error.code==='23505'||g.kind==='king')){
-  const {data, error:readError}=await client.from('ruefner_match_results')
-   .select('player_a,player_b,winner').eq('client_match_id',g.id).single();
-  if(readError||data?.player_a!==a||data?.player_b!==b||data?.winner!==winner)
-   throw Error('Diese Spiel-ID existiert bereits mit anderen Daten. Bitte Administrator kontaktieren.');
+ if(g.kind==='king'){
+  if(!kot?.tournamentId||!kot.current||kot.current[0]!==g.a||kot.current[1]!==g.b)throw Error('King-Turnierstatus fehlt oder Teilnehmer stimmen nicht überein.');
+  const row=await kingRpc('save',kingArgs({p_result:{id:g.id,a,b,winner,side_a:g.sides[0],side_b:g.sides[1]}}));
+  kingApply(row);g.date=row.last_saved_at;
+  kotWinnersLoaded=false;
+ }else{
+  const payload={client_match_id:g.id,player_a:a,player_b:b,winner,recorded_by:user.id,played_at:g.date,side_a:g.sides[0],side_b:g.sides[1]};
+  const {error}=await client.from('ruefner_match_results').insert(payload);
+  if(error&&error.code!=='23505')throw error;
+  if(error){
+   const {data,error:readError}=await client.from('ruefner_match_results').select('player_a,player_b,winner').eq('client_match_id',g.id).single();
+   if(readError||data?.player_a!==a||data?.player_b!==b||data?.winner!==winner)throw Error('Diese Spiel-ID existiert bereits mit anderen Daten. Bitte Administrator kontaktieren.');
+  }
  }
  cloudResultsLoaded=false;cloudResultsError='';
 }
@@ -907,6 +985,10 @@ function startNextTrick(){
 }
 function finishTrick(){
  ui.trickFlash=null;clearTimeout(trickFlashTimer);match.bonusPhase=false;match.bonusType=null;
+ if(match.islandAfterTricks){
+  if(trickCount()<=0||!match.sides[boardIndex()].cups.length){processIslandChoices();return;}
+  startNextTrick();return;
+ }
  if(checkWin())return;
  startNextTrick();
 }
@@ -919,8 +1001,8 @@ function islandCandidates(){
  const s=match.sides[boardIndex()];
  return s.cups.filter(c=>!s.cups.some(other=>other!==c&&Math.hypot(s.positions[c].x-s.positions[other].x,s.positions[c].y-s.positions[other].y)<56));
 }
-function canIsland(){return !!match&&!match.finished&&!match.pending&&!ui.ownGoal&&!isComTurn()&&!match.awaitingTrick&&!match.bonusPhase&&!match.islandActive&&match.round.length<2&&islandCandidates().length>0;}
-function toggleIsland(){if(!match||match.finished||match.pending||isComTurn()||match.awaitingTrick||match.bonusPhase||ui.ownGoal)return;if(ui.islandActive){ui.islandActive=false;render();return;}if(!canIsland())return;ui.islandActive=true;render();}
+function canIsland(){return !!match&&!match.finished&&!match.pending&&!match.islandChoice&&!ui.ownGoal&&!isComTurn()&&!match.awaitingTrick&&!match.bonusPhase&&!match.islandActive&&match.round.length<2&&islandCandidates().length>0;}
+function toggleIsland(){if(!match||match.finished||match.pending||match.islandChoice||isComTurn()||match.awaitingTrick||match.bonusPhase||ui.ownGoal)return;if(ui.islandActive){ui.islandActive=false;render();return;}if(!canIsland())return;ui.islandActive=true;render();}
 function islandSelectionDone(){
  match.islandChoice=null;
  processIslandChoices();
@@ -961,6 +1043,7 @@ function processIslandChoices(){
   render();return;
  }
  match.islandQueue=[];
+ if(match.islandAfterTricks){match.islandAfterTricks=false;endRound();return;}
  resolveRound();
 }
 function finishRegularThrows(){
@@ -987,6 +1070,14 @@ function finishRegularThrows(){
  // Otherwise a miss on throw one wrongly prompts for an own cup before the
  // winning Island bonus from throw two has been selected.
  match.islandQueue=match.round.filter(q=>q.island).map(q=>({kind:q.miss?'miss':'hit',side:q.miss?match.turn:q.side})).sort((a,b)=>(a.kind==='miss')-(b.kind==='miss'));
+ // A returned ball is a regular miss, followed by a trickshot. Remove the
+ // ordinary hit first, but keep the Island bonus/penalty for AFTER the trick.
+ if(trickCount()>0&&match.islandQueue.length&&hits.length<=1){
+  if(hits.length)removeCups(target,[hits[0].cup]);
+  match.round=[];match.islandAfterTricks=true;
+  if(!match.sides[target].cups.length){processIslandChoices();return;}
+  startNextTrick();return;
+ }
  processIslandChoices();
 }
 
@@ -1007,7 +1098,7 @@ function game(){
  if(!match)return `<div class="notice">Kein aktives Spiel.</div>`;
  const a=match.a,b=match.b,owner=match.turn;
  const notice=match.islandChoice?(match.islandChoice.kind==='hit'?'🏝️ Island getroffen! Gegner wählt einen zusätzlichen Becher.':'🏝️ Island verfehlt! Wähle einen eigenen Becher zum Entfernen.'):ui.islandActive?'🏝️ Island angesagt! Alleinstehenden Becher treffen oder auf den Tisch tippen.':ui.ownGoal?`⚽ Eigentor von ${esc(name([match.a,match.b][match.turn]))}: Tippe einen eigenen Becher an.`:match.pending?'💣 Bombe! Wähle die markierten Becher.':match.finished?'🏆 Spiel beendet.':match.awaitingTrick?'🎩 Wähle einen Trickshot für Rüfner 3000.':match.bonusPhase?`🎩 Trickshot: ${match.bonusType==null?'Frei wählbar':esc(trickNames[match.bonusType])} · jetzt ausführen!${trickCount()?' · danach noch ein Trickshot':''}`:`🎯 ${esc(name([a,b][owner]))} ist dran · Wurf ${match.round.length+1} von 2${trickCount()?' · '+trickCount()+' Trickshot(s) vorgemerkt':''}`;
- const controls=`<div class="game-actions">${btn('↶','undoShot()','secondary action-icon undo-icon')}${canRerack()?btn('🔄','showRerack()','secondary action-icon'):''}${!match.finished&&isHumanTurn()&&!match.pending&&!match.bonusPhase&&!match.awaitingTrick&&match.round.length<2?btn('🎩','requestTrick()','secondary action-icon'):''}${ui.ownGoal?btn('✕','cancelOwnGoal()','secondary action-icon own-goal-cancel'):''}${!ui.ownGoal&&!match.finished&&match.kind!=='training'&&!match.pending&&!match.islandChoice?btn('💀','deathCup()','secondary action-icon')+btn('⚽','ownGoal()','secondary action-icon'):''}${!match.finished&&!match.pending&&!match.islandChoice&&!isComTurn()&&(ui.islandActive||canIsland())?`<button class="btn secondary action-icon island-action ${ui.islandActive?'island-on':''}" onclick="toggleIsland()" aria-label="Island ansagen">🏝️</button>`:''}</div>`;
+ const controls=`<div class="game-actions">${btn('↶','undoShot()','secondary action-icon undo-icon')}${canRerack()?btn('🔄','showRerack()','secondary action-icon'):''}${!match.finished&&isHumanTurn()&&!match.pending&&!match.islandChoice&&!match.bonusPhase&&!match.awaitingTrick&&match.round.length<2?btn('🎩','requestTrick()','secondary action-icon'):''}${ui.ownGoal?btn('✕','cancelOwnGoal()','secondary action-icon own-goal-cancel'):''}${!ui.ownGoal&&!match.finished&&match.kind!=='training'&&!match.pending&&!match.islandChoice?btn('💀','deathCup()','secondary action-icon')+btn('⚽','ownGoal()','secondary action-icon'):''}${!match.finished&&!match.pending&&!match.islandChoice&&!isComTurn()&&(ui.islandActive||canIsland())?`<button class="btn secondary action-icon island-action ${ui.islandActive?'island-on':''}" onclick="toggleIsland()" aria-label="Island ansagen">🏝️</button>`:''}</div>`;
  return `<div class="game-screen">${(match.pending||match.islandChoice||ui.islandActive||match.bonusPhase||match.awaitingTrick||ui.ownGoal)?`<div class="fullscreen-status" aria-live="polite">${notice}</div>`:''}<div class="table-with-actions"><div class="matchstack" onclick="boardTableMiss(event)"><div class="table-side-label player-top ${owner===1?'is-active':''}">${avatar(b)}<div class="player-label"><span class="player-status"><strong>${esc(name(b))}</strong>${comDifficultyLabel(match,b)}${owner===1?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${cupBoard(1)}<div class="table-middle-line"></div>${cupBoard(0)}<div class="table-side-label player-bottom ${owner===0?'is-active':''}">${avatar(a)}<div class="player-label"><span class="player-status"><strong>${esc(name(a))}</strong>${comDifficultyLabel(match,a)}${owner===0?`<span class="throw-count"> · Wurf ${Math.min(match.round.length+1,2)} von 2</span>`:''}</span></div></div>${controls}<button class="live-stats-tab" onclick="event.stopPropagation();openLiveStats()" aria-label="Live-Matchstatistik öffnen" title="Live-Matchstatistik">STATISTIK</button><button class="game-exit" onclick="cancelMatch()" aria-label="Spiel abbrechen">✕</button></div></div>${liveStatsMarkup()}${ui.rerack?rerackPanel():''}${ui.pantsFlash&&Date.now()<ui.pantsFlash.until?`<div class="trick-flash" role="alert" aria-live="assertive" onclick="dismissPantsFlash(event)" ontouchend="event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">${esc(ui.pantsFlash.label)}</div><div class="trick-flash-task">Antippen zum Schliessen</div></div></div>`:''}${ui.trickFlash&&Date.now()<ui.trickFlash.until?`<div class="trick-flash" role="status" aria-live="polite" onclick="dismissTrickFlash();event.stopPropagation()"><div class="trick-flash-inner"><div class="trick-flash-title">🎩 TRICKSHOT!</div><div class="trick-flash-task">${esc(ui.trickFlash.label)}</div></div></div>`:''}${match.awaitingTrick?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Trickshot für COM wählen"><div class="trick-choice-modal"><div class="trick-choice-title">🎩 RÜFNER 3000 TRICKSHOT!</div><p>Welchen Trickshot muss der COM machen?</p><div class="trick-choice-grid">${trickNames.map((t,i)=>`<button class="btn secondary" onclick="chooseComTrick(${i})">${esc(t)}</button>`).join('')}</div></div></div>`:''}${ui.deathCup&&!match.finished?`<div class="trick-choice-backdrop" role="dialog" aria-modal="true" aria-label="Death Cup Sieger wählen"><div class="trick-choice-modal"><div class="trick-choice-title">💀 DEATH CUP!</div><p>Wer ist der Sieger?</p><div class="trick-choice-grid">${btn('🔵 '+esc(name(match.a)),'chooseDeathCupWinner(0)')}${btn('🔴 '+esc(name(match.b)),'chooseDeathCupWinner(1)')}</div><p>${btn('Abbrechen','cancelDeathCup()','secondary')}</p></div></div>`:''}${match.finished?`<div class="victory-overlay" role="dialog" aria-modal="true" aria-label="Spiel beendet"><div class="victory-card"><div class="victory-trophy">🏆</div><h2>${esc(name(match.winner))} gewinnt!</h2>${match.kind==='training'?'':'<p>Was möchtest du mit dem Ergebnis machen?</p>'}<div class="victory-buttons">${match.kind==='training'?btn('🏠 Zurück zum Menü','finishMatch()'):match.kind==='king'?btn(cloudSaving?'Speichert online …':'📊 Weiter zur Match-Statistik','finishMatch()',cloudSaving?'secondary':''):btn(cloudSaving?'Speichert online …':match.kind==='league'?'🏆 Ergebnis abschliessen':'💾 Ergebnis speichern','finishMatch()',cloudSaving?'secondary':'')}${match.kind!=='training'&&!cloudSaving&&!match.kingOnlineSaved&&!match.plOnlineSaved?btn('Nicht speichern','discardFinishedMatch()','secondary'):''}${cloudSaving||match.kingOnlineSaved||match.plOnlineSaved?'':btn('↶ Letzten Wurf rückgängig','undoShot()','secondary')}</div></div></div>`:''}<div class="panel match-stats"><div class="row between"><span class="muted">${esc(name(a))}: ${match.sides[0].hits}/${match.sides[0].shots} Treffer · ${match.sides[0].bombs} Bomben</span><span class="muted">${esc(name(b))}: ${match.sides[1].hits}/${match.sides[1].shots} Treffer · ${match.sides[1].bombs} Bomben</span></div></div></div>`;
 }
 function snapshot(){match.undo.push(JSON.stringify({...match,undo:[]}));if(match.undo.length>30)match.undo.shift()}
@@ -1074,9 +1165,12 @@ function isSecondThrowFinishChance(){
  const remaining=match.sides[boardIndex()].cups.length;
  return first.cup!==undefined && remaining>=2 && remaining<=4;
 }
+function isDeferredIslandFinishChance(){
+ return !!(match.bonusPhase&&match.islandAfterTricks&&match.sides[boardIndex()].cups.length===2&&match.islandQueue?.some(q=>q.kind==='hit'));
+}
 function recordHit(side,c){
  const own=match.sides[match.turn];own.achievementConsecutiveMisses=0;own.achievementTurnHits=(own.achievementTurnHits||0)+1;const lastCup=match.sides[side].cups.length===1;const secondFinish=isSecondThrowFinishChance();const firstRegular=match.round.length===0&&!match.bonusPhase&&!match.comboActive&&!match.comboBonusThrows;own.shots++;own.hits++;if((secondFinish||ui.islandActive&&match.sides[side].cups.length===2)&&!lastCup)own.finishAttempts++;if(ui.islandActive){own.islandAttempts++;own.islandHits++;if(match.kind!=='training'&&own.cups.length===1)own.achievementEggsOfSteel=true;}if(lastCup){own.finishAttempts++;own.finishHits++;own.normalFinishes++;if(firstRegular)match.halfTurnWinner=match.turn;}if(match.bonusPhase){own.trickAttempts++;own.trickHits++;}
- if(match.bonusPhase){removeCups(side,[c]);finishTrick();return}
+ if(match.bonusPhase){if(isDeferredIslandFinishChance()){own.finishAttempts++;own.finishHits++;own.islandFinishes++;}removeCups(side,[c]);finishTrick();return}
  const island=!!ui.islandActive;ui.islandActive=false;
  if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({side,cup:c,island});
  // With only two cups left, a successful Island on the first throw
@@ -1100,7 +1194,7 @@ function missShot(){
  const previousHit=match.round.length===1&&match.round[0].cup!==undefined;
  // Direct finish at one cup, or decisive second throw after first hit
  // (bomb with 2–4 cups, or combo with 2 cups). Count each miss only once.
- if(target.cups.length===1 || ui.islandActive&&target.cups.length===2 || (target.cups.length>=2&&target.cups.length<=4&&previousHit))
+ if(target.cups.length===1 || isDeferredIslandFinishChance() || ui.islandActive&&target.cups.length===2 || (target.cups.length>=2&&target.cups.length<=4&&previousHit))
   thrower.achievementMissedMatchballs++;
  thrower.achievementConsecutiveMisses=(thrower.achievementConsecutiveMisses||0)+1;
  if(thrower.achievementConsecutiveMisses>=15)thrower.achievementMissStreak15=true;
@@ -1108,7 +1202,7 @@ function missShot(){
   match.sides[match.turn].achievementMissStart++;
   if(match.sides[match.turn].achievementMissStart>=8)match.sides[match.turn].achievementColdStart=true;
  }
- match.sides[match.turn].shots++;if(isSecondThrowFinishChance()||match.sides[boardIndex()].cups.length===1||ui.islandActive&&match.sides[boardIndex()].cups.length===2)match.sides[match.turn].finishAttempts++;if(ui.islandActive)match.sides[match.turn].islandAttempts++;if(match.bonusPhase)match.sides[match.turn].trickAttempts++;
+ match.sides[match.turn].shots++;if(isSecondThrowFinishChance()||isDeferredIslandFinishChance()||match.sides[boardIndex()].cups.length===1||ui.islandActive&&match.sides[boardIndex()].cups.length===2)match.sides[match.turn].finishAttempts++;if(ui.islandActive)match.sides[match.turn].islandAttempts++;if(match.bonusPhase)match.sides[match.turn].trickAttempts++;
  if(match.bonusPhase){finishTrick();return}
  const island=!!ui.islandActive;ui.islandActive=false;
  if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({miss:true,island});
@@ -1142,12 +1236,12 @@ function checkWin(){
  }
 
  ui.trickFlash=null;clearTimeout(trickFlashTimer);match.finished=true;match.endedAt=Date.now();match.winner=match.sides[0].cups.length===0&&match.sides[1].cups.length===0?[match.a,match.b][match.turn]:(match.sides[0].cups.length===0?match.b:match.a);
- match.round=[];match.pending=null;match.islandChoice=null;match.islandQueue=[];ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.awaitingTrick=false;
+ match.round=[];match.pending=null;match.islandChoice=null;match.islandQueue=[];match.islandAfterTricks=false;ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.awaitingTrick=false;
  render();return true;
 }
 function endRound(){
  if(checkWin())return;
- match.round=[];match.islandChoice=null;match.islandQueue=[];ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.bonusType=null;match.awaitingTrick=false;
+ match.round=[];match.islandChoice=null;match.islandQueue=[];match.islandAfterTricks=false;ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.bonusType=null;match.awaitingTrick=false;
  // Eine abgeschlossene eigene Aufnahme wird erst beim Zugwechsel gezählt.
  const ended=match.sides[match.turn];
  if(ended.achievementPantsActive&&ended.turns>ended.achievementPantsStartTurn&&ended.achievementTurnHits===0){
@@ -1172,11 +1266,14 @@ function autoBomb(){
  render();
 }
 function requestTrick(){
- if(!match||match.finished||match.pending||isComTurn()||match.bonusPhase||match.awaitingTrick||match.round.length>=2)return;
+ if(!match||match.finished||match.pending||match.islandChoice||isComTurn()||match.bonusPhase||match.awaitingTrick||match.round.length>=2)return;
  snapshot();match.tricks=(match.tricks||0)+1;
  // Der zurückgekommene Ball ist ein Fehlwurf; der Zusatzwurf erfolgt erst nach beiden Normalwürfen.
- match.sides[match.turn].shots++;if(match.sides[boardIndex()].cups.length===1)match.sides[match.turn].finishAttempts++;if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({miss:true,returned:true});
- if(match.round.length===2)resolveRound();else render();
+ const own=match.sides[match.turn],island=!!ui.islandActive;
+ own.shots++;if(isSecondThrowFinishChance()||match.sides[boardIndex()].cups.length===1||island&&match.sides[boardIndex()].cups.length===2)own.finishAttempts++;
+ if(island)own.islandAttempts++;ui.islandActive=false;
+ if(match.comboBonusThrows>0)match.comboBonusThrows--;match.round.push({miss:true,returned:true,island});
+ if(match.round.length===2)finishRegularThrows();else render();
 }
 function chooseComTrick(i){if(!match?.awaitingTrick||i<0||i>=trickNames.length)return;snapshot();match.awaitingTrick=false;match.bonusType=i;match.bonusPhase=true;showTrickFlash(trickNames[i]);render();setTimeout(computerTurn,650)}
 function computerTurn(){
@@ -1229,7 +1326,7 @@ function chooseDeathCupWinner(side){
  if(firstRegular)match.halfTurnWinner=side;
  // Für PL-Endstand, Becherdifferenz und AVG müssen alle Gegnerbecher weg sein.
  loserSide.cups=[];
- match.finished=true;match.endedAt=Date.now();match.winner=[match.a,match.b][side];match.round=[];match.pending=null;match.islandChoice=null;match.islandQueue=[];ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.awaitingTrick=false;match.comboActive=false;
+ match.finished=true;match.endedAt=Date.now();match.winner=[match.a,match.b][side];match.round=[];match.pending=null;match.islandChoice=null;match.islandQueue=[];match.islandAfterTricks=false;ui.islandActive=false;match.bonus=false;match.tricks=0;match.bonusPhase=false;match.awaitingTrick=false;match.comboActive=false;
  ui.deathCup=false;render();
 }
 function ownGoal(){if(!match||match.kind==='training'||match.finished||match.pending)return;ui.ownGoal=true;ui.rerack=false;render()}
@@ -1332,13 +1429,13 @@ async function finishMatch(){
    }
   }
  }
- save();if(g.kind==='king'){try{await kotRecordWin(g)}catch(e){showAppAlert('Einzelmatch wurde gespeichert, aber die King-Historie konnte nicht abgeschlossen werden: '+e.message+'\nBitte erneut auf Weiter zur Match-Statistik tippen.');return;}finally{cloudSaving=false;render();}}g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;completedMatchSummary=g;match=null;go('matchSummary');
+ save();if(g.kind==='king'){cloudSaving=false;if(kot?.winner)loadKotWinners(true);}g.displayDurationMs=(match.endedAt||Date.now())-match.startedAt;completedMatchSummary=g;match=null;go('matchSummary');
 }
 function restoreArchiveParent(){const dest=archiveReturn;const lid=archiveLeagueId;archiveReturn=null;completedMatchSummary=null;ui={};if(dest==='archivedLeague'&&lid){showArchived(lid,false);return;}view=dest==='archivedLeague'?'league':dest;window.history.replaceState({ruefnerView:view},'','#'+view);render();if(view==='home')refreshLive();}
-function closeMatchSummary(){if(archiveReturn){window.history.back();return;}const kind=completedMatchSummary?.kind;if(kind==='king'){if(kot?.winner){completedMatchSummary=null;kot=null;go('home');}else kingNextMatch();return;}completedMatchSummary=null;go(kind==='training'?'home':kind==='league'?'league':'stats')}
-function kingNextMatch(){if(!kot||kot.winner||!completedMatchSummary||completedMatchSummary.kind!=='king'||match)return;completedMatchSummary=null;kingStart();}
-function kingSkipFromSummary(){if(!kot||kot.winner||!completedMatchSummary||completedMatchSummary.kind!=='king'||match||kot.queue.length<1)return;const skipped=kot.current[1];kot.current[1]=kot.queue.shift();kot.queue.push(skipped);render();}
-function kingAbortFromSummary(){if(!kot||!completedMatchSummary||completedMatchSummary.kind!=='king')return;showAppConfirm('Durchgang abbrechen? Bereits abgeschlossene Spiele bleiben in der Statistik, aber es gibt keinen Turniersieger.',()=>{completedMatchSummary=null;kot=null;go('home')});}
+function closeMatchSummary(){if(archiveReturn){window.history.back();return;}const kind=completedMatchSummary?.kind;if(kind==='king'){if(kot?.winner){completedMatchSummary=null;kot=null;kingControlToken=null;go('home');}else kingNextMatch();return;}completedMatchSummary=null;go(kind==='training'?'home':kind==='league'?'league':'stats')}
+function kingNextMatch(){if(!kot||kot.winner||!completedMatchSummary||completedMatchSummary.kind!=='king'||match)return;kingStart();}
+function kingSkipFromSummary(){kingSkip();}
+function kingAbortFromSummary(){kingAbort();}
 // Gemeinsame Berechnung fuer Endstatistik und Live-Ansicht.
 function matchStatisticRows(g,live=false){
  const a=g.sides[0],b=g.sides[1];
@@ -1394,7 +1491,7 @@ function matchSummaryPage(){
  const duration=archiveDuration(g);
  const rows=matchStatisticRows(g);
  const scoreA=Number(a.remaining||0),scoreB=Number(b.remaining||0);
- return `<div class="section"><h2>📊 Match-Statistik</h2><p class="muted">🏆 ${esc(name(g.winner))} hat gewonnen!</p>${g.kind==='league'&&g.ref?.night===16?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}${archiveReturn&&g.date?`<p class="muted">${esc(new Date(g.date).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</p>`:''}${duration!=null?`<p class="muted">⏱️ Spielzeit: ${matchDuration(duration)}</p>`:''}${archiveReturn&&g.sides.some(s=>s.turns==null||s.finishAttempts==null)?'<p class="muted">Älteres Match: Nicht alle Detailwerte wurden erfasst.</p>':''}</div><div class="panel"><div class="table-wrap"><table class="table" style="width:100%;table-layout:fixed;text-align:center"><thead><tr><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.a)}<span>${esc(name(g.a))}${comDifficultyLabel(g,g.a)}</span></th><th style="width:40%;font-size:1.5em;white-space:nowrap">${scoreA} : ${scoreB}</th><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.b)}<span>${esc(name(g.b))}${comDifficultyLabel(g,g.b)}</span></th></tr></thead><tbody>${rows.map(([label,x,y])=>`<tr><td><strong>${esc(x)}</strong></td><td style="font-size:.85em">${esc(label)}</td><td><strong>${esc(y)}</strong></td></tr>`).join('')}</tbody></table></div></div><div style="margin:20px 0;text-align:center">${g.kind==='king'&&kot&&!archiveReturn?kot.winner?`<h3>👑 ${esc(name(kot.winner))} ist King of the Table!</h3>${btn('✓ Turnier beenden','closeMatchSummary()')}`:`<p><strong>Nächstes Match: ${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">${btn('▶ Nächstes Match starten','kingNextMatch()')}${btn('⏭ Spieler überspringen','kingSkipFromSummary()','secondary')}${btn('Durchgang abbrechen','kingAbortFromSummary()','danger')}</div>`:btn('✓ Statistik schliessen','closeMatchSummary()')}</div>`;
+ return `<div class="section"><h2>📊 Match-Statistik</h2><p class="muted">🏆 ${esc(name(g.winner))} hat gewonnen!</p>${g.kind==='league'&&g.ref?.night===16?`<p class="muted">${plFinalGameLabel(g)}</p>`:''}${archiveReturn&&g.date?`<p class="muted">${esc(new Date(g.date).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</p>`:''}${duration!=null?`<p class="muted">⏱️ Spielzeit: ${matchDuration(duration)}</p>`:''}${archiveReturn&&g.sides.some(s=>s.turns==null||s.finishAttempts==null)?'<p class="muted">Älteres Match: Nicht alle Detailwerte wurden erfasst.</p>':''}</div><div class="panel"><div class="table-wrap"><table class="table" style="width:100%;table-layout:fixed;text-align:center"><thead><tr><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.a)}<span>${esc(name(g.a))}${comDifficultyLabel(g,g.a)}</span></th><th style="width:40%;font-size:1.5em;white-space:nowrap">${scoreA} : ${scoreB}</th><th class="summary-player" style="width:30%;overflow-wrap:anywhere">${avatar(g.b)}<span>${esc(name(g.b))}${comDifficultyLabel(g,g.b)}</span></th></tr></thead><tbody>${rows.map(([label,x,y])=>`<tr><td><strong>${esc(x)}</strong></td><td style="font-size:.85em">${esc(label)}</td><td><strong>${esc(y)}</strong></td></tr>`).join('')}</tbody></table></div></div><div style="margin:20px 0;text-align:center">${g.kind==='king'&&kot&&!archiveReturn?kot.winner?`<h3>👑 ${esc(name(kot.winner))} ist King of the Table!</h3>${btn('✓ Turnier beenden','closeMatchSummary()')}`:`<p><strong>Nächstes Match: ${esc(name(kot.current[0]))} gegen ${esc(name(kot.current[1]))}</strong></p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">${btn('▶ Nächstes Match starten','kingNextMatch()')}${btn('⏭ Spieler überspringen','kingSkipFromSummary()','secondary')}</div>${kingBetweenControls()}`:btn('✓ Statistik schliessen','closeMatchSummary()')}</div>${g.kind==='king'&&!archiveReturn?kingManagementMarkup():''}`;
 }
 function league(){archiveLeagueId=null;if(!plLoaded&&!plLoading&&!plError)setTimeout(()=>loadPlOnline(),0);const l=db.leagues.filter(x=>x.online).find(x=>!x.closed);return (plError?`<div class="notice">Online-Fehler: ${esc(plError)} ${btn('Erneut versuchen','refreshPlOnline()','secondary')}</div>`:plLoading?'<p class="muted">Premier League wird geladen …</p>':'')+ `<div class="section row between"><h2>🏆 Premier League</h2></div>${!l?`<div class="panel"><h3>Keine aktive Saison</h3><p class="muted">15 Nights und Finalabend.</p>${visibleRole()==='admin'?btn('Saison erstellen','createLeagueForm()'):''}</div>`:leagueDetail(l)}<div class="section"><h2>Saisonarchiv</h2></div>${db.leagues.filter(x=>x.online&&x.closed).map(x=>`<div class="panel"><strong>${esc(x.title)}</strong> ${btn('Ansehen',`showArchived('${x.id}')`,'secondary')}</div>`).join('')||'<p class="muted">Noch keine abgeschlossenen Saisons.</p>'}`}
 function createLeagueForm(){if(visibleRole()!=='admin')return showAppAlert('Nur der Administrator kann eine Saison erstellen.');if(db.leagues.some(l=>l.online&&!l.closed))return showAppAlert('Es läuft bereits eine Saison.');renderLeagueForm()}
@@ -1704,6 +1801,7 @@ async function loadKingArchive(){
    if(error)throw error;rows.push(...(data||[]));if((data||[]).length<500)break;
   }
   await loadKotWinners(true);
+  await loadKingOpen();
   // Without a verified winners list no tournament may be labelled unfinished.
   if(kotWinnersError||!kotWinnersLoaded)throw Error(kotWinnersError||'King-Sieger konnten noch nicht geladen werden.');
   kingArchiveRows=rows.map(r=>({...r.ruefner_match_results,tournament_id:r.tournament_id,round_number:r.round_number})).filter(r=>r.client_match_id&&r.side_a&&r.side_b);
@@ -1733,7 +1831,7 @@ function kingArchive(){
  const groups=kingArchiveGroups.filter(t=>kingArchiveFilter==='all'||t.rows.some(r=>r.player_a===onlineUserId||r.player_b===onlineUserId));
  const status=kingArchiveLoading?'<p class="muted">Turniere werden geladen …</p>':kingArchiveError?`<p class="notice">${esc(kingArchiveError)}</p>${btn('Erneut versuchen','loadKingArchive()','secondary')}`:groups.length?groups.slice(0,kingArchiveExpanded?groups.length:5).map(t=>{
   const open=kingArchiveOpen.has(t.id);
-  const heading=t.winner?'👑 King: '+kingArchivePlayerName(t.winner):kot?.tournamentId===t.id?'⏳ Turnier läuft':'Nicht abgeschlossen · kein King';
+  const heading=t.winner?'👑 King: '+kingArchivePlayerName(t.winner):(kot?.tournamentId===t.id||kingActiveRows().some(r=>r.tournament_id===t.id))?'⏳ Turnier fortsetzbar':'Nicht abgeschlossen · kein King';
   const date=new Date(t.first).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   return `<div class="panel"><button class="btn secondary" style="width:100%;text-align:left" aria-expanded="${open}" onclick="kingArchiveToggleGroup(${kingArchiveGroups.indexOf(t)})"><span style="float:right">${open?'▲':'▼'}</span><strong>${esc(heading)}</strong><br><small>${esc(date)} · ${t.rows.length} ${t.rows.length===1?'Spiel':'Spiele'}</small></button>${open?t.rows.map(kingArchiveResultLine).join(''):''}</div>`;
  }).join(''):'<p class="muted">Noch keine Turniere.</p>';
@@ -1760,9 +1858,10 @@ function spectatorStats(){liveStatsOpen=!liveStatsOpen;render();}
 function spectatorPage(){if(!watchRow)return `<div class="panel"><p>Live-Verbindung unterbrochen. Warte auf das Spiel …</p>${btn('Zurück',"window.history.back()")}</div>`;const original=match,oldUi=ui;try{const state=watchRow.state;match={...state,a:plLocalId(state.a),b:plLocalId(state.b),winner:state.winner?plLocalId(state.winner):null};ui=state.displayUi||{};const a=match.a,b=match.b;const board=i=>cupBoard(i).replace(/ onclick="[^"]*"/g,'').replace(/<button /g,'<button tabindex="-1" aria-disabled="true" ').replace('class="cupfield','inert class="cupfield');const label=(i,p)=>`<div class="table-side-label ${i?'player-top':'player-bottom'} ${match.turn===i?'is-active':''}">${avatar(p)}<div class="player-label"><strong>${esc(name(p))}</strong>${match.turn===i?` · Wurf ${Math.min(match.round.length+1,2)} von 2`:''}</div></div>`;const status=match.finished?'🏆 '+name(match.winner)+' gewinnt · Ergebnis wird bestätigt':match.pending?'💣 Bombe':match.islandChoice||ui.islandActive?'🏝️ Island':ui.ownGoal?'⚽ Eigentor':match.bonusPhase?'🎩 Trickshot '+(trickNames[match.bonusType]||''):'';return `<div class="game-screen"><div class="fullscreen-status">🔴 LIVE · Zuschauer ${esc(status)}</div><div class="table-with-actions"><div class="matchstack">${label(1,b)}${board(1)}<div class="table-middle-line"></div>${board(0)}${label(0,a)}<button class="live-stats-tab" onclick="spectatorStats()">STATISTIK</button><button class="game-exit" onclick="window.history.back()">✕</button></div></div>${liveStatsMarkup().replaceAll('closeLiveStats()','spectatorStats()')}</div>`;}finally{match=original;ui=oldUi;}}
 setInterval(()=>{if(liveEligible()&&view==='game')queueLivePublish(true);},20000);
 setInterval(()=>{if(view==='home'||view==='spectator')refreshLive();},3000);
+setInterval(()=>{if(view==='king'&&!kot&&!kingBusy&&onlineUserId)loadKingOpen();else kingCheckControl();},15000);
 
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=61').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=62').catch(()=>{});
 
 // V2.8: Authentifizierte Rolle steuert die Online-Navigation, nicht das lokale Host-Profil.
 (async function syncOnlineNavigation(){
